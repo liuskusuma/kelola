@@ -44,11 +44,11 @@ test('setiap teks di app.js punya terjemahan Inggris', () => {
 
 test('pengaturan bawaan: English dan tampilan terang', () => {
   const s = memoryStorage();
-  assert.deepEqual(B.bacaPengaturan(s), { bahasa: 'en', tema: 'terang', kunci: null });
-  B.simpanPengaturan(s, { bahasa: 'en', tema: 'gelap', kunci: { hash: 'abc', garam: 'x' } });
-  assert.deepEqual(B.bacaPengaturan(s), { bahasa: 'en', tema: 'gelap', kunci: { hash: 'abc', garam: 'x' } });
-  s.setItem(B.KEY, '{"bahasa":"xx","tema":"ungu"}');
-  assert.deepEqual(B.bacaPengaturan(s), { bahasa: 'en', tema: 'terang', kunci: null });
+  assert.deepEqual(B.bacaPengaturan(s), { bahasa: 'en', tema: 'terang', suara: 'mati', kunci: null });
+  B.simpanPengaturan(s, { bahasa: 'en', tema: 'gelap', suara: 'ceria', kunci: { hash: 'abc', garam: 'x' } });
+  assert.deepEqual(B.bacaPengaturan(s), { bahasa: 'en', tema: 'gelap', suara: 'ceria', kunci: { hash: 'abc', garam: 'x' } });
+  s.setItem(B.KEY, '{"bahasa":"xx","tema":"ungu","suara":"keras"}');
+  assert.deepEqual(B.bacaPengaturan(s), { bahasa: 'en', tema: 'terang', suara: 'mati', kunci: null });
   s.setItem(B.KEY, 'rusak');
-  assert.deepEqual(B.bacaPengaturan(s), { bahasa: 'en', tema: 'terang', kunci: null });
+  assert.deepEqual(B.bacaPengaturan(s), { bahasa: 'en', tema: 'terang', suara: 'mati', kunci: null });
 });

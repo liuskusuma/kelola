@@ -490,6 +490,13 @@ async function tab(ctx, errors) {
   assert.equal(await latar(), 'rgb(20, 35, 79)');
   await p.click('#pengaturan >> text=Terang');
   assert.equal(await latar(), 'rgb(242, 245, 250)');
+  // Suara: bawaan Mati, pilihan disimpan per HP.
+  const suara = () => p.evaluate(() => JSON.parse(localStorage.getItem('kelola:pengaturan')).suara);
+  assert.equal(await p.getAttribute('#pilihSuara [data-nilai=mati]', 'aria-pressed'), 'true');
+  await p.click('#pilihSuara >> text=Ceria');
+  assert.equal(await suara(), 'ceria');
+  await p.click('#pilihSuara >> text=Mati');
+  assert.equal(await suara(), 'mati');
 
   // 16. Bahasa Inggris, tetap terpilih setelah dibuka ulang.
   await p.click('#pengaturan >> text=English');

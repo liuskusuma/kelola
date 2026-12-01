@@ -6,7 +6,7 @@
   'use strict';
 
   const KEY = 'kelola:pengaturan';
-  const BAWAAN = { bahasa: 'en', tema: 'terang', kunci: null };
+  const BAWAAN = { bahasa: 'en', tema: 'terang', suara: 'mati', kunci: null };
 
   const EN = {
     // Menu dan judul
@@ -133,6 +133,10 @@
     'Terang': 'Light',
     'Gelap': 'Dark',
     'Ikuti HP': 'Match phone',
+    'Suara': 'Sound',
+    'Lembut': 'Soft',
+    'Ceria': 'Cheerful',
+    'Bunyi kecil saat produk diketuk, penjualan lunas, atau ada yang gagal.': 'A short sound when a product is tapped, a sale is paid, or something fails.',
     'Profil tersimpan': 'Profile saved',
 
     // Cloud dan login
@@ -688,6 +692,7 @@
       return {
         bahasa: bahasaAda ? p.bahasa : BAWAAN.bahasa,
         tema: ['terang', 'gelap', 'otomatis'].includes(p.tema) ? p.tema : BAWAAN.tema,
+        suara: ['mati', 'lembut', 'ceria'].includes(p.suara) ? p.suara : BAWAAN.suara,
         kunci, // mode kasir dengan PIN: { hash, garam } atau null
       };
     } catch (e) {
@@ -696,7 +701,7 @@
   }
 
   function simpanPengaturan(storage, p) {
-    try { storage.setItem(KEY, JSON.stringify({ bahasa: p.bahasa, tema: p.tema, kunci: p.kunci || null })); } catch (e) { /* penyimpanan penuh */ }
+    try { storage.setItem(KEY, JSON.stringify({ bahasa: p.bahasa, tema: p.tema, suara: p.suara || 'mati', kunci: p.kunci || null })); } catch (e) { /* penyimpanan penuh */ }
   }
 
   const api = { buat, bacaPengaturan, simpanPengaturan, KEY, EN };
