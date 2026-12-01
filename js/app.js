@@ -472,6 +472,39 @@
     });
   }
 
+  // Suara kecil (Akun → Pengaturan → Suara, per HP, bawaan Mati). Nada dibuat langsung dengan
+  // Web Audio, tanpa file suara, jadi tetap jalan saat offline. Di iPhone mode senyap tidak berbunyi.
+  let audio = null;
+  function bunyi(jenis) {
+    const gaya = setel.suara;
+    if (gaya !== 'lembut' && gaya !== 'ceria') return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audio = audio || new AC();
+      if (audio.state === 'suspended') audio.resume();
+      const g = gaya === 'ceria' ? { bentuk: 'triangle', keras: 0.25, tinggi: 1.5 } : { bentuk: 'sine', keras: 0.2, tinggi: 1 };
+      const nada = (frek, mulai, lama, frekAkhir) => {
+        const o = audio.createOscillator();
+        const v = audio.createGain();
+        const w = audio.currentTime + mulai;
+        o.type = g.bentuk;
+        o.frequency.setValueAtTime(frek, w);
+        if (frekAkhir) o.frequency.exponentialRampToValueAtTime(frekAkhir, w + lama);
+        v.gain.setValueAtTime(0.0001, w);
+        v.gain.exponentialRampToValueAtTime(g.keras, w + 0.008);
+        v.gain.exponentialRampToValueAtTime(0.0001, w + lama);
+        o.connect(v);
+        v.connect(audio.destination);
+        o.start(w);
+        o.stop(w + lama + 0.03);
+      };
+      if (jenis === 'tik') nada(1100 * g.tinggi, 0, 0.05);
+      if (jenis === 'lunas') { nada(660 * g.tinggi, 0, 0.14); nada(990 * g.tinggi, 0.11, 0.24); }
+      if (jenis === 'gagal') nada(240, 0, 0.2, 170);
+    } catch (e) { /* HP tanpa dukungan suara: diam saja */ }
+  }
+
   // HP baru yang sedang mengambil data pertama kali dari cloud.
   const memuatPertama = () => cloud.peran === 'owner' && cloud.status === 'syncing' && !store.getMeta().lastPull;
 
@@ -1716,6 +1749,8 @@
     return `<div class="group-title">${t('Pengaturan')}</div><div class="card stack" id="pengaturan">
       <div class="field"><span class="lbl">${t('Bahasa')}</span>${pilihSetel('bahasa', setel.bahasa, [['id', 'Bahasa Indonesia'], ['en', 'English']])}</div>
       <div class="field"><span class="lbl">${t('Tampilan')}</span>${pilihSetel('tema', setel.tema, [['terang', t('Terang')], ['gelap', t('Gelap')], ['otomatis', t('Ikuti HP')]])}</div>
+      <div class="field" id="pilihSuara"><span class="lbl">${t('Suara')}</span>${pilihSetel('suara', setel.suara, [['mati', t('Mati')], ['lembut', t('Lembut')], ['ceria', t('Ceria')]])}
+        <div class="small muted" style="margin:6px 4px 0">${t('Bunyi kecil saat produk diketuk, penjualan lunas, atau ada yang gagal.')}</div></div>
       </div>`;
   }
 
@@ -2678,11 +2713,12 @@
     const qty = Math.max(1, num(f.qty.value));
     const pil = V.pilih(rec.data.varian, idsVarianForm(f));
     const kunci = V.kunci(rec.id, pil.ids, f.catatan.value);
-    if (!bisaTambah(kunci, qty)) { toast(t('Stok tidak cukup')); return; }
+    if (!bisaTambah(kunci, qty)) { bunyi('gagal'); toast(t('Stok tidak cukup')); return; }
     ui.cart[kunci] = (ui.cart[kunci] || 0) + qty;
     ui.trxTerakhir = null;
     dialog.close();
     render();
+    bunyi('tik');
     animasiTambah(rec.id, false);
   }
 
@@ -3344,7 +3380,7 @@
     jual.bayar = ui.metode === 'tunai' ? num(ui.bayar) || total : ui.metode === 'qris' ? total : 0;
     if (ui.metode === 'nanti') {
       const nama = ui.pelanggan.nama.trim();
-      if (!nama) { toast(t('Isi nama pembeli dulu')); $('#pelangganNama') && $('#pelangganNama').focus(); return; }
+      if (!nama) { bunyi('gagal'); toast(t('Isi nama pembeli dulu')); $('#pelangganNama') && $('#pelangganNama').focus(); return; }
       jual.pelanggan = { nama, wa: ui.pelanggan.wa.trim() };
       if (!modeStaff()) jual.jatuhTempo = jatuhTempoKasir();
     }
@@ -3366,7 +3402,7 @@
     ui.pelanggan = { nama: '', wa: '' };
     ui.jatuhTempo = undefined;
     render();
-    if (jual.metode !== 'nanti') tampilLunas(total);
+    if (jual.metode !== 'nanti') { tampilLunas(total); bunyi('lunas'); } else bunyi('tik');
     toast(t(jual.metode === 'nanti' ? 'Tagihan {total} tersimpan' : 'Penjualan {total} tersimpan', { total: rp(total) }));
     // Tagihan baru dari HP owner: langsung tawarkan kirim tagihan ke pembeli.
     if (jual.metode === 'nanti' && !modeStaff()) bukaTagih(ui.trxTerakhir, true);
@@ -3514,7 +3550,8 @@
       case 'struk': bukaStruk(id); break;
       case 'struk-bagikan': bagikanStruk(); break;
       case 'tambah-keranjang': {
-        if (!bisaTambah(id)) break;
+        if (!bisaTambah(id)) { bunyi('gagal'); break; }
+        bunyi('tik');
         const dari = el.classList.contains('tile');
         ui.cart[id] = (ui.cart[id] || 0) + 1;
         ui.trxTerakhir = null;
@@ -3606,7 +3643,10 @@
         render();
         toast(t('Profil tersimpan'));
         break;
-      case 'setel': ubahPengaturan({ [el.dataset.nama]: el.dataset.nilai }); break;
+      case 'setel':
+        ubahPengaturan({ [el.dataset.nama]: el.dataset.nilai });
+        if (el.dataset.nama === 'suara') bunyi('tik'); // contoh bunyi gaya yang dipilih
+        break;
       case 'undang-staff': undangStaff(); break;
       case 'hapus-staff': hapusStaff(id); break;
       case 'mode': ui.authMode = el.dataset.m; ui.authMsg = null; render(); break;
