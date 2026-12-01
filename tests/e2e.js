@@ -187,7 +187,8 @@ async function mock(route) {
 // Satu "perangkat". Uji ini memakai Bahasa Indonesia (bawaan aplikasi English) dan langsung
 // melewati layar awal sebagai owner tanpa akun, kecuali `polos` (layar awal dibiarkan tampil).
 async function device(browser, polos) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', acceptDownloads: true });
+  // Animasi dimatikan ("Kurangi gerakan") supaya angka dan daftar langsung berisi nilai akhir.
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', acceptDownloads: true, reducedMotion: 'reduce' });
   await ctx.route(SB + '/**', mock);
   await ctx.route(BASE + 'js/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `window.KELOLA_CONFIG={supabaseUrl:'${SB}',supabaseAnonKey:'anon'};` }));
   if (!polos) await ctx.addInitScript(() => { if (!localStorage.getItem('kelola:pengaturan')) localStorage.setItem('kelola:pengaturan', '{"bahasa":"id"}'); });
