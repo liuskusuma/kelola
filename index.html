@@ -328,12 +328,57 @@
     dialog::backdrop { background: rgb(10 20 50 / .35); }
     dialog h3 { font-family: var(--f-display); font-style: italic; font-weight: 800; font-size: 22px; margin: 0; color: var(--accent-text); }
     #toast {
-      position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+      position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translate(-50%, 16px);
       background: var(--navy); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 14px; font-weight: 600;
-      opacity: 0; pointer-events: none; transition: opacity .2s; max-width: calc(100vw - 32px); z-index: 10;
+      opacity: 0; pointer-events: none; transition: opacity .2s, transform .25s cubic-bezier(.2, 1.3, .4, 1); max-width: calc(100vw - 32px); z-index: 10;
       box-shadow: 0 8px 20px rgba(10, 30, 80, .3);
     }
-    #toast.show { opacity: 1; }
+    #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    /* Animasi kecil. Hanya geser, besar-kecil, dan pudar supaya ringan di HP murah;
+       tidak pernah menahan ketukan. Semua mati kalau HP memakai "Kurangi gerakan". */
+    .btn, .tile, .pilih, .kat-chips button, .qty button { transition: transform .1s, box-shadow .12s; }
+    .btn:active:not(:disabled), .tile:active:not([disabled]), .pilih:active, .kat-chips button:active, .qty button:active:not(:disabled) { transform: scale(.96); }
+    .tile .jumlah.pop { animation: pop .32s cubic-bezier(.3, 1.6, .5, 1); }
+    @keyframes pop { 0% { transform: scale(.4); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+    .titik-terbang {
+      position: fixed; left: 0; top: 0; z-index: 9; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+      background: var(--yellow); box-shadow: 0 2px 6px rgba(0, 0, 0, .25); pointer-events: none;
+    }
+    body.ada-ringkasan #summary { animation: naik .3s cubic-bezier(.2, 1.2, .4, 1); }
+    @keyframes naik { from { transform: translateY(160%); } }
+    #summary b { display: inline-block; }
+    #summary b.goyang { animation: goyang .3s; }
+    @keyframes goyang { 40% { transform: scale(1.12); } }
+    nav.tabs .pil {
+      position: absolute; left: 0; top: 0; width: 52px; height: 32px; border-radius: 999px; pointer-events: none;
+      background: var(--navy); box-shadow: var(--raised-sm); opacity: 0; transition: transform .28s cubic-bezier(.3, 1.3, .5, 1);
+    }
+    nav.tabs.ada-pil .pil { opacity: 1; }
+    nav.tabs button { position: relative; z-index: 1; }
+    nav.tabs.ada-pil button[aria-current="page"] .ikon { background: none; box-shadow: none; }
+    nav.tabs .ikon { transition: color .2s; }
+    #lunas { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; pointer-events: none; }
+    #lunas .kotak {
+      display: grid; justify-items: center; gap: 4px; padding: 22px 34px; border-radius: 28px; background: var(--cell);
+      box-shadow: 0 20px 50px rgba(10, 30, 80, .3); animation: muncul .2s ease-out, hilang .3s 1s ease-in forwards;
+    }
+    #lunas svg { width: 76px; height: 76px; }
+    #lunas circle { fill: var(--ok); transform-origin: center; animation: pop .4s cubic-bezier(.3, 1.5, .5, 1) backwards; }
+    #lunas path { fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 60; animation: gores .3s .25s ease-out backwards; }
+    #lunas b { font-family: var(--f-display); font-style: italic; font-weight: 800; font-size: 22px; color: var(--accent-text); }
+    #lunas span { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+    @keyframes muncul { from { opacity: 0; transform: scale(.9); } }
+    @keyframes hilang { to { opacity: 0; transform: scale(.95); } }
+    @keyframes gores { from { stroke-dashoffset: 60; } }
+    .centang { animation: pop .4s cubic-bezier(.3, 1.5, .5, 1); }
+    #grafik.tumbuh path.omzet, #grafik.tumbuh path.laba { transform-box: fill-box; transform-origin: bottom; animation: tumbuh .5s cubic-bezier(.2, 1, .4, 1) backwards; }
+    @keyframes tumbuh { from { transform: scaleY(0); } }
+    .kerangka { border-radius: 22px; background: linear-gradient(90deg, var(--well) 0%, var(--cell) 50%, var(--well) 100%); background-size: 200% 100%; animation: kilau 1.1s linear infinite; }
+    @keyframes kilau { to { background-position: -200% 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
     code { font-size: 13px; }
 
     /* Resep, paket, dan saran harga */
@@ -531,6 +576,7 @@
   <button id="summary" type="button" data-act="ke-keranjang"></button>
 
   <nav class="tabs" aria-label="Menu utama">
+    <span class="pil" aria-hidden="true"></span>
     <button type="button" data-go="kasir">
       <span class="ikon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h10M7 13h4M7 17h2M14 15h3"/></svg></span>
       <span class="teks">Kasir</span>

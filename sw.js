@@ -1,6 +1,6 @@
 // Supaya Kelola tetap terbuka tanpa internet.
 // Naikkan VERSION setiap kali ada file yang berubah.
-const VERSION = 'kelola-v34';
+const VERSION = 'kelola-v35';
 const FILES = [
   './',
   'index.html',

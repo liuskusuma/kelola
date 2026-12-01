@@ -351,7 +351,129 @@
     renderSummary();
     const views = { kasir: viewKasir, produk: viewProduk, laporan: viewLaporan, akun: viewAkun };
     viewEl.innerHTML = viewTawarFaceId() + (ui.view === 'kasir' || ui.view === 'laporan' ? viewPengingat() : '') + views[ui.view]() + viewVersi('versiHalaman');
+    letakPil();
+    if (ui.view === 'laporan' && ui.animasiLaporan) animasiLaporan();
+    ui.animasiLaporan = false;
   }
+
+  // ---------- Animasi kecil ----------
+  // Semua animasi dilewati kalau HP memakai "Kurangi gerakan". Tidak ada yang menahan ketukan.
+  const gerak = () => !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  // Angka bergulir dari nilai lama ke nilai baru.
+  function gulirAngka(el, dari, ke, tulis) {
+    if (!el || !gerak() || dari === ke) return;
+    const mulai = performance.now();
+    const lama = 400;
+    const langkah = (waktu) => {
+      const k = Math.min(1, (waktu - mulai) / lama);
+      el.textContent = tulis(dari + (ke - dari) * (1 - (1 - k) ** 3));
+      if (k < 1 && el.isConnected) requestAnimationFrame(langkah);
+    };
+    el.textContent = tulis(dari);
+    requestAnimationFrame(langkah);
+  }
+
+  function mulaiUlang(el, kelas) {
+    if (!el) return;
+    el.classList.remove(kelas);
+    void el.offsetWidth;
+    el.classList.add(kelas);
+  }
+
+  // Produk masuk keranjang: angka kuning membal, titik kuning terbang ke bar keranjang.
+  function animasiTambah(produkId, dari) {
+    if (!gerak()) return;
+    const tile = $$('.tile').find((x) => x.dataset.id === produkId);
+    const badge = tile && $('.jumlah', tile);
+    mulaiUlang(badge, 'pop');
+    const tujuan = $('#summary b');
+    if (!dari || !badge || !tujuan || !Element.prototype.animate) { mulaiUlang(tujuan, 'goyang'); return; }
+    const a = badge.getBoundingClientRect();
+    const b = tujuan.getBoundingClientRect();
+    const x0 = a.left + a.width / 2;
+    const y0 = a.top + a.height / 2;
+    const dx = b.left + b.width / 2 - x0;
+    const dy = b.top + b.height / 2 - y0;
+    const titik = document.createElement('div');
+    titik.className = 'titik-terbang';
+    document.body.appendChild(titik);
+    const anim = titik.animate([
+      { transform: `translate(${x0}px, ${y0}px) scale(1)` },
+      { transform: `translate(${x0 + dx / 2}px, ${y0 + Math.min(0, dy) - 40}px) scale(1.1)`, offset: 0.45 },
+      { transform: `translate(${x0 + dx}px, ${y0 + dy}px) scale(.5)`, opacity: 0.6 },
+    ], { duration: 520, easing: 'cubic-bezier(.4, 0, .6, 1)' });
+    const buang = () => titik.parentNode && titik.parentNode.removeChild(titik);
+    anim.onfinish = () => { buang(); mulaiUlang($('#summary b'), 'goyang'); };
+    anim.oncancel = buang;
+  }
+
+  // Baris keranjang yang dihapus bergeser ke kiri lalu menutup.
+  function geserKeluar(li, selesai) {
+    if (!li || !gerak() || !li.animate) { selesai(); return; }
+    const h = li.offsetHeight;
+    li.style.overflow = 'hidden';
+    const anim = li.animate([
+      { transform: 'none', opacity: 1, height: h + 'px' },
+      { transform: 'translateX(-100%)', opacity: 0, height: h + 'px', offset: 0.6 },
+      { transform: 'translateX(-100%)', opacity: 0, height: '0px', paddingTop: '0px', paddingBottom: '0px' },
+    ], { duration: 300, easing: 'ease-in', fill: 'forwards' });
+    let sudah = false;
+    const akhir = () => { if (!sudah) { sudah = true; selesai(); } };
+    anim.onfinish = akhir;
+    setTimeout(akhir, 400);
+  }
+
+  // Tanda lunas sebentar di tengah layar setelah penjualan tersimpan. Tetap bisa mengetuk di belakangnya.
+  function tampilLunas(total) {
+    if (!gerak() || dialog.open) return;
+    const lama = $('#lunas');
+    if (lama) lama.parentNode.removeChild(lama);
+    const el = document.createElement('div');
+    el.id = 'lunas';
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = `<div class="kotak"><svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="44"/><path d="M30 50l12 12 24-26"/></svg>
+      <b>${t('Lunas')}</b><span>${rp(total)}</span></div>`;
+    document.body.appendChild(el);
+    setTimeout(() => el.parentNode && el.parentNode.removeChild(el), 1400);
+  }
+
+  // Lingkaran navy di menu bawah meluncur ke menu yang dipilih.
+  function letakPil() {
+    const nav = $('nav.tabs');
+    const pil = nav && $('.pil', nav);
+    const ikon = nav && $('button[aria-current="page"] .ikon', nav);
+    if (!pil || !ikon || !nav.offsetWidth) return;
+    const n = nav.getBoundingClientRect();
+    const r = ikon.getBoundingClientRect();
+    const baru = !nav.classList.contains('ada-pil');
+    if (baru) pil.style.transition = 'none';
+    pil.style.transform = `translate(${r.left - n.left}px, ${r.top - n.top}px)`;
+    if (baru) {
+      void pil.offsetWidth;
+      pil.style.transition = '';
+      nav.classList.add('ada-pil');
+    }
+  }
+  window.addEventListener('resize', () => letakPil());
+
+  // Laporan: batang grafik tumbuh dan angka naik dari nol (saat halaman dibuka atau periode diganti).
+  function animasiLaporan() {
+    if (!gerak()) return;
+    const grafik = $('#grafik');
+    if (grafik) {
+      const n = $$('path.omzet', grafik).length || 1;
+      $$('path.omzet, path.laba', grafik).forEach((p, i) => { p.style.animationDelay = Math.round((Math.floor(i / 2) / n) * 250) + 'ms'; });
+      grafik.classList.add('tumbuh');
+    }
+    $$('.stat .value[data-n]').forEach((el) => {
+      const n = Number(el.dataset.n);
+      gulirAngka(el, 0, n, el.dataset.f === 'rp' ? rp : (v) => angka.format(Math.round(v)));
+    });
+  }
+
+  // HP baru yang sedang mengambil data pertama kali dari cloud.
+  const memuatPertama = () => cloud.peran === 'owner' && cloud.status === 'syncing' && !store.getMeta().lastPull;
 
   // Versi aplikasi, kecil di bagian bawah setiap halaman (js/versi.js).
   function viewVersi(id) {
@@ -767,6 +889,9 @@
     const total = items.reduce((s, x) => s + x.harga * x.qty, 0);
     document.body.classList.toggle('ada-ringkasan', qty > 0);
     $('#summary').innerHTML = `<span>${t('Keranjang · {n} item', { n: angka.format(qty) })}</span><b>${rp(total)} ›</b>`;
+    const lama = renderSummary.total || 0;
+    renderSummary.total = total;
+    if (qty > 0) gulirAngka($('#summary b'), lama, total, (v) => rp(v) + ' ›');
   }
 
   // Bisa ditambah satu lagi ke keranjang tanpa melebihi stok?
@@ -1029,6 +1154,10 @@
   }
 
   function viewLaporan() {
+    if (memuatPertama()) {
+      return `<div class="group-title">${t('Memuat…')}</div><div class="stats" aria-busy="true">${'<div class="kerangka" style="height:72px"></div>'.repeat(4)}</div>
+        <div class="kerangka" style="height:210px;margin-top:16px"></div>`;
+    }
     const { from, to, trx, keluar, omzet, laba, biaya, terlaris } = dataLaporan();
     const bersih = laba - biaya;
     const top = terlaris.slice(0, 5);
@@ -1045,11 +1174,11 @@
       <div class="row kirim-laporan"><span class="small muted">${esc(teksPeriode(from, to, trx))}</span>
         <button class="btn kecil primary" data-act="kirim-laporan" id="kirimLaporan">${t('Kirim laporan (Excel)')}</button></div>
       <div class="stats">
-        <div class="stat utama"><div class="lbl">${t('Omzet')}</div><div class="value">${rp(omzet)}</div></div>
-        <div class="stat"><div class="lbl">${t('Laba kotor')}</div><div class="value">${rp(laba)}</div></div>
-        <div class="stat" id="statPengeluaran"><div class="lbl">${t('Pengeluaran')}</div><div class="value">${rp(biaya)}</div></div>
-        <div class="stat" id="labaBersih"><div class="lbl">${t('Laba bersih')}</div><div class="value ${bersih < 0 ? 'err' : ''}">${rp(bersih)}</div></div>
-        <div class="stat"><div class="lbl">${t('Transaksi')}</div><div class="value">${trx.length}</div></div>
+        <div class="stat utama"><div class="lbl">${t('Omzet')}</div><div class="value" data-n="${omzet}" data-f="rp">${rp(omzet)}</div></div>
+        <div class="stat"><div class="lbl">${t('Laba kotor')}</div><div class="value" data-n="${laba}" data-f="rp">${rp(laba)}</div></div>
+        <div class="stat" id="statPengeluaran"><div class="lbl">${t('Pengeluaran')}</div><div class="value" data-n="${biaya}" data-f="rp">${rp(biaya)}</div></div>
+        <div class="stat" id="labaBersih"><div class="lbl">${t('Laba bersih')}</div><div class="value ${bersih < 0 ? 'err' : ''}" data-n="${bersih}" data-f="rp">${rp(bersih)}</div></div>
+        <div class="stat"><div class="lbl">${t('Transaksi')}</div><div class="value" data-n="${trx.length}">${trx.length}</div></div>
         <div class="stat"><div class="lbl">${t('Margin rata-rata')}</div><div class="value">${omzet ? angka.format((laba / omzet) * 100) + '%' : '–'}</div></div>
       </div>
       <div class="foot">${t('Laba kotor = omzet dikurangi modal barang yang terjual. Laba bersih = laba kotor dikurangi pengeluaran.')}</div>
@@ -2554,6 +2683,7 @@
     ui.trxTerakhir = null;
     dialog.close();
     render();
+    animasiTambah(rec.id, false);
   }
 
   // Kotak foto di form produk: pratinjau, ambil dari kamera, pilih dari galeri, hapus.
@@ -3236,6 +3366,7 @@
     ui.pelanggan = { nama: '', wa: '' };
     ui.jatuhTempo = undefined;
     render();
+    if (jual.metode !== 'nanti') tampilLunas(total);
     toast(t(jual.metode === 'nanti' ? 'Tagihan {total} tersimpan' : 'Penjualan {total} tersimpan', { total: rp(total) }));
     // Tagihan baru dari HP owner: langsung tawarkan kirim tagihan ke pembeli.
     if (jual.metode === 'nanti' && !modeStaff()) bukaTagih(ui.trxTerakhir, true);
@@ -3382,16 +3513,21 @@
         break;
       case 'struk': bukaStruk(id); break;
       case 'struk-bagikan': bagikanStruk(); break;
-      case 'tambah-keranjang':
+      case 'tambah-keranjang': {
         if (!bisaTambah(id)) break;
+        const dari = el.classList.contains('tile');
         ui.cart[id] = (ui.cart[id] || 0) + 1;
         ui.trxTerakhir = null;
         render();
+        animasiTambah(V.urai(id).produkId, dari);
         break;
+      }
       case 'kurang':
         ui.cart[id] = (ui.cart[id] || 0) - 1;
-        if (ui.cart[id] <= 0) delete ui.cart[id];
-        render();
+        if (ui.cart[id] <= 0) {
+          delete ui.cart[id];
+          geserKeluar(el.closest('li'), render);
+        } else render();
         break;
       case 'ke-keranjang': {
         const k = $('#keranjang');
@@ -3428,7 +3564,7 @@
       case 'notif-uji': ujiNotif(); break;
       case 'simpan-penjualan': simpanPenjualan(); break;
       case 'batal-trx': batalTransaksi(id); break;
-      case 'periode': ui.periode = el.dataset.p; render(); break;
+      case 'periode': ui.periode = el.dataset.p; ui.animasiLaporan = true; render(); break;
       case 'qris': bukaQris(); break;
       case 'midtrans-hubungkan': bukaHubungkanMidtrans(); break;
       case 'midtrans-aktif': setelMidtrans({ aksi: 'aktif', aktif: !!el.dataset.v }); break;
@@ -3537,6 +3673,7 @@
   });
 
   function bukaHalaman(view, arah) {
+    if (view === 'laporan' && ui.view !== 'laporan') ui.animasiLaporan = true;
     ui.view = view;
     ui.authMsg = null;
     render();
