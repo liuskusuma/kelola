@@ -3,6 +3,8 @@
 (function (root) {
   'use strict';
 
+  const St = typeof module !== 'undefined' && module.exports ? require('./stok.js') : root.KelolaStok;
+
   // Tambah atau kurangi stok produk dan bahan sesuai `potong` (tanda -1 = kurangi).
   function ubahStok(store, potong, tanda) {
     Object.entries(potong.produk || {}).forEach(([id, n]) => {
@@ -12,6 +14,11 @@
     Object.entries(potong.bahan || {}).forEach(([id, n]) => {
       const b = store.get(id);
       if (b && b.data.stok != null) store.put('bahan', Object.assign({}, b.data, { stok: b.data.stok + tanda * n }), id);
+    });
+    // Stok per ukuran/warna (js/stok.js); stok total produk ikut dihitung ulang.
+    Object.entries(potong.varian || {}).forEach(([id, isi]) => {
+      const p = store.get(id);
+      if (p) store.put('produk', St.ubahVarian(p.data, isi, tanda), id);
     });
   }
 
@@ -27,11 +34,15 @@
       // Varian dan catatan (lihat js/varian.js) disimpan sebagai teks; `harga` sudah termasuk tambahannya.
       if (i.varian) item.varian = String(i.varian).slice(0, 200);
       if (i.catatan) item.catatan = String(i.catatan).slice(0, 80);
+      // Kunci stok per ukuran/warna (lihat js/stok.js).
+      if (i.sv) item.sv = String(i.sv).slice(0, 200);
       return item;
     });
     const total = items.reduce((s, i) => s + i.harga * i.qty, 0);
     const laba = items.reduce((s, i) => s + (i.harga - i.modal) * i.qty, 0);
     const potong = H.potonganKeranjang(cart, cari);
+    const varian = St.potonganVarian(items, cari);
+    if (Object.keys(varian).length) potong.varian = varian;
     const metode = METODE.includes(jual.metode) ? jual.metode : 'tunai';
     const data = { waktu: jual.waktu, items, total, laba, bayar: metode === 'nanti' ? 0 : jual.bayar || total, potong, metode };
     if (jual.staff) data.staff = jual.staff;
@@ -118,7 +129,7 @@
       catatPenjualan(store, H, {
         id: row.id,
         waktu: d.waktu || row.created_at,
-        items: (d.items || []).map((i) => ({ produkId: i.produkId, nama: i.nama, qty: Number(i.qty) || 0, harga: Number(i.harga) || 0, varian: i.varian, catatan: i.catatan })),
+        items: (d.items || []).map((i) => ({ produkId: i.produkId, nama: i.nama, qty: Number(i.qty) || 0, harga: Number(i.harga) || 0, varian: i.varian, catatan: i.catatan, sv: i.sv })),
         bayar: d.bayar,
         metode: d.metode,
         pelanggan: d.pelanggan,
