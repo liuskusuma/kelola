@@ -88,6 +88,14 @@
       const p = cari(id);
       if (p && p.stok != null) p.stok -= n;
     });
+    // Stok per ukuran/warna (js/stok.js).
+    const St = root.KelolaStok || (typeof require === 'function' ? require('./stok.js') : null);
+    if (St) {
+      Object.entries(St.potonganVarian(jual.items, cari)).forEach(([id, isi]) => {
+        const p = cari(id);
+        if (p) Object.assign(p, St.ubahVarian(p, isi, -1));
+      });
+    }
     s.antrian.push(jual);
     s.jualan.push(jual);
     // Simpan riwayat 3 hari terakhir saja.

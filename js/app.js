@@ -12,6 +12,7 @@
   const V = KelolaVarian;
   const Q = KelolaQris;
   const T = KelolaTagihan;
+  const St = KelolaStok;
   const config = window.KELOLA_CONFIG || {};
   const cloudReady = !!(config.supabaseUrl && config.supabaseAnonKey && window.supabase);
 
@@ -46,6 +47,8 @@
     trxTerakhir: null, // penjualan yang baru disimpan, untuk tombol struk
     produkTab: 'produk', // produk | bahan
     kategori: null, // filter kategori di kasir: null = semua, '' = Lainnya
+    cari: '', // pencarian nama / kode barang di kasir
+    scan: null, // kamera scan barcode yang sedang menyala: { stream, timer }
     periode: 'hari',
     dari: '', // periode pilihan sendiri (YYYY-MM-DD)
     sampai: '',
@@ -206,6 +209,9 @@
 
   // Profil usaha: milik sendiri, atau milik owner kalau masuk sebagai staff.
   const usaha = () => (modeStaff() ? kasirStaff.usaha || {} : profil());
+
+  // Jenis usaha dan fitur yang menyala (js/stok.js). Akun lama = makanan & minuman.
+  const fitur = () => St.fitur(usaha());
 
   // Urutan kategori produk (lihat js/kategori.js), dari profil owner.
   const urutanKategori = () => usaha().kategori || [];
@@ -932,7 +938,21 @@
     const cart = V.perProduk(ui.cart);
     const id = V.urai(kunci).produkId;
     cart[id] = (cart[id] || 0) + (n || 1);
-    return H.stokCukup(cart, cariKasir);
+    if (!H.stokCukup(cart, cariKasir)) return false;
+    // Stok per ukuran/warna: hanya diperiksa kalau barisnya sudah punya pilihan.
+    if (!V.urai(kunci).ids.length) return true;
+    const isi = Object.assign({}, ui.cart);
+    isi[kunci] = (isi[kunci] || 0) + (n || 1);
+    return St.cukupVarian(isi, cariKasir, V.urai);
+  }
+
+  // Tanda stok di ubin kasir dan daftar produk: "Stok 12", "Sisa 2" (oranye), "Habis" (merah).
+  function tandaStok(d) {
+    const s = St.status(d);
+    if (!s) return '';
+    if (s === 'habis') return `<span class="tag stok habis">${t('Habis')}</span>`;
+    if (s === 'tipis') return `<span class="tag stok tipis">${t('Sisa {n}', { n: angka.format(d.stok) })}</span>`;
+    return `<span class="tag stok">${t('Stok {n}', { n: angka.format(d.stok) })}</span>`;
   }
 
   const fotoKecil = (d) => (d.foto ? `<img class="thumb" src="${esc(d.foto)}" alt="">` : '');
@@ -943,6 +963,8 @@
       if (hanyaKasir()) {
         return `<div class="group-title">${t('Mulai berjualan')}</div><div class="card empty">${t('Belum ada produk. Minta owner menambahkan produk dulu.')}</div>`;
       }
+      // Tunggu data cloud pertama, supaya profil lama (QRIS, logo) tidak tertimpa profil kosong.
+      if (!profil().jenisUsaha && (!cloud.user || store.getMeta().lastPull)) return viewPilihJenis();
       return `<div class="group-title">${t('Mulai berjualan')}</div><div class="card empty stack">
         <div>${t('Belum ada produk. Tambahkan produk dulu, lalu ketuk produk di sini setiap kali ada pembeli.')}</div>
         <button class="btn primary" data-act="produk-baru">${t('Tambah produk pertama')}</button></div>`;
@@ -962,12 +984,16 @@
     const tiles = tampil.map((p) => {
       const d = p.data;
       const habis = !bisaTambah(p.id);
-      const stok = d.stok != null && d.mode !== 'paket' ? `<div class="small muted">${t('Stok')} ${angka.format(d.stok)} ${esc(d.satuan || '')}</div>` : '';
+      const stok = d.stok == null || d.mode === 'paket' ? ''
+        : fitur().stok ? `<div>${tandaStok(d)}</div>`
+          : `<div class="small muted">${t('Stok')} ${angka.format(d.stok)} ${esc(d.satuan || '')}</div>`;
+      const kode = fitur().kode && d.kode ? `<div class="kode-barang">${esc(d.kode)}</div>` : '';
       const jumlah = diKeranjang[p.id] ? `<span class="jumlah">${diKeranjang[p.id]}</span>` : '';
       const pilihan = V.ada(d) ? `<div class="small muted">${t('Ada pilihan')}</div>` : '';
       const foto = d.foto ? `<img class="foto" src="${esc(d.foto)}" alt="">` : '';
-      return `<button class="tile ${d.foto ? 'ada-foto' : ''}" data-act="${V.ada(d) ? 'pilih-varian' : 'tambah-keranjang'}" data-id="${p.id}" ${habis ? 'disabled' : ''}>
-        ${jumlah}${foto}<div class="isi"><div class="nama">${esc(d.nama)}</div><div class="harga">${rp(d.harga)}</div>${pilihan}${stok}</div></button>`;
+      const cocok = St.cocok(d, ui.cari);
+      return `<button class="tile ${d.foto ? 'ada-foto' : ''}" data-act="${V.ada(d) ? 'pilih-varian' : 'tambah-keranjang'}" data-id="${p.id}" ${habis ? 'disabled' : ''} ${cocok ? '' : 'hidden'}>
+        ${jumlah}${foto}<div class="isi"><div class="nama">${esc(d.nama)}</div>${kode}<div class="harga">${rp(d.harga)}</div>${pilihan}${stok}</div></button>`;
     }).join('');
     const terakhir = !items.length && ui.trxTerakhir && ambilTransaksi(ui.trxTerakhir);
     const info = terakhir
@@ -993,7 +1019,29 @@
         </div></div>`
       : '';
     const petunjuk = items.length ? '' : `<div class="foot" style="margin:0 8px 14px">${t('Ketuk produk untuk menambahkannya ke keranjang.')}</div>`;
-    return `${info}${cart}<div class="group-title">${t('Produk')}</div>${petunjuk}${chips}<div class="grid">${tiles}</div>`;
+    // Cari nama / kode barang. Scanner barcode USB/Bluetooth mengetik kodenya di sini lalu Enter.
+    const bisaScan = 'BarcodeDetector' in window && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    const cari = fitur().kode
+      ? `<form class="cari-barang" id="formCari" role="search"><input id="cariBarang" type="search" enterkeyhint="search" autocomplete="off" value="${esc(ui.cari)}" placeholder="${t('Cari nama atau kode barang…')}" aria-label="${t('Cari nama atau kode barang…')}">
+          ${bisaScan ? `<button type="button" class="scan" data-act="scan" aria-label="${t('Scan barcode')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 9v6M10 9v6M13 9v6M17 9v6"/></svg></button>` : ''}</form>
+         <div class="empty small" id="cariKosong" ${tampil.some((p) => St.cocok(p.data, ui.cari)) ? 'hidden' : ''}>${t('Barang tidak ditemukan.')}</div>`
+      : '';
+    return `${info}${cart}<div class="group-title">${t('Produk')}</div>${petunjuk}${cari}${chips}<div class="grid">${tiles}</div>`;
+  }
+
+  // Jenis usaha: nama, keterangan, dan ikon (fiturnya di js/stok.js).
+  const JENIS_USAHA = [
+    ['fnb', 'Makanan & minuman', 'Warung, kafe, katering. Resep & HPP, varian seperti level pedas dan topping.', '🍜'],
+    ['toko', 'Toko barang', 'Alat olahraga, fashion, elektronik. Stok per ukuran/warna, kode barang, garansi.', '🏷️'],
+    ['umum', 'Umum / lainnya', 'Kasir sederhana tanpa fitur khusus.', '🧾'],
+  ];
+
+  // Akun baru tanpa produk: pilih jenis usaha supaya fitur yang cocok langsung menyala.
+  function viewPilihJenis() {
+    return `<div class="group-title">${t('Usaha Anda jenis apa?')}</div>
+      <div class="foot" style="margin:-4px 8px 14px">${t('Kelola menyalakan fitur yang cocok. Bisa diganti kapan saja di Akun.')}</div>
+      <div class="stack" id="pilihJenis">${JENIS_USAHA.map(([k, nama, ket, ikon]) => `<button class="jenis-usaha" data-act="jenis-usaha" data-j="${k}">
+        <span class="ik" aria-hidden="true">${ikon}</span><span><b>${t(nama)}</b><span class="ket">${t(ket)}</span></span></button>`).join('')}</div>`;
   }
 
   // Isian di keranjang sesuai cara bayar.
@@ -1072,6 +1120,7 @@
   }
 
   function viewProduk() {
+    if (!fitur().resep && !bahanList().length) { ui.produkTab = 'produk'; return viewDaftarProduk(); }
     const seg = [['produk', t('Produk')], ['bahan', t('Bahan baku')]]
       .map(([k, l]) => `<button data-act="produk-tab" data-t="${k}" aria-pressed="${ui.produkTab === k}">${l}</button>`).join('');
     return `<div class="seg" style="margin-top:10px">${seg}</div>${ui.produkTab === 'bahan' ? viewBahan() : viewDaftarProduk()}`;
@@ -1089,7 +1138,10 @@
           const d = p.data;
           const modal = modalOf(p);
           const m = H.margin(modal, d.harga);
-          const stok = d.stok != null && d.mode !== 'paket' ? ` · ${t('stok')} ${angka.format(d.stok)} ${esc(d.satuan || '')}` : '';
+          const f = fitur();
+          const stok = d.stok == null || d.mode === 'paket' || f.stok ? '' : ` · ${t('stok')} ${angka.format(d.stok)} ${esc(d.satuan || '')}`;
+          const kode = f.kode && d.kode ? `<div class="kode-barang">${esc(d.kode)}</div>` : '';
+          const tanda = f.stok ? tandaStok(d) : '';
           const jenis = d.mode === 'resep' ? `<span class="tag">${t('Resep')}</span>` : d.mode === 'paket' ? `<span class="tag">${t('Paket')}</span>` : '';
           const naik = pakaiResep(d) && Math.abs(modal - (d.modal || 0)) >= 1
             ? `<div class="small warn">${t(modal > d.modal ? 'Modal naik dari {x}' : 'Modal turun dari {x}', { x: rp(d.modal) })}</div>` : '';
@@ -1097,7 +1149,7 @@
           const produksi = d.mode === 'resep' && d.stok != null
             ? `<button class="btn kecil" data-act="produksi" data-id="${p.id}">${t('Produksi')}</button>` : '';
           const varian = V.ada(d) ? `<span class="tag varian" title="${esc(V.ringkas(d.varian))}">${t('{n} varian', { n: d.varian.length })}</span>` : '';
-          return `<li class="row"><div class="dengan-foto">${fotoKecil(d)}<div><div class="nama">${esc(d.nama)} ${jenis}${varian}</div>
+          return `<li class="row"><div class="dengan-foto">${fotoKecil(d)}<div><div class="nama">${esc(d.nama)} ${jenis}${varian}${tanda}</div>${kode}
             <div class="small muted">${t('Modal {modal} · jual {harga} · laba {laba} ({m}%)', { modal: rp(modal), harga: rp(d.harga), laba: rp(d.harga - modal), m: angka.format(m) })}${stok}</div>${naik}${rugi}</div></div>
             <div class="aksi">${produksi}<button class="btn kecil" data-act="produk-ubah" data-id="${p.id}">${t('Ubah')}</button></div></li>`;
     };
@@ -1113,9 +1165,36 @@
     const atur = produk.length
       ? `<div class="atur-kategori"><button class="btn kecil" data-act="atur-kategori"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>${t('Atur kategori')}</button></div>`
       : '';
-    return `${peringatan}<div class="group-title"><span>${t('Daftar produk')}</span><button class="link tambah" data-act="produk-baru">${t('+ Tambah produk')}</button></div>${atur}
+    return `${peringatan}${viewHampirHabis(produk)}<div class="group-title"><span>${t('Daftar produk')}</span><button class="link tambah" data-act="produk-baru">${t('+ Tambah produk')}</button></div>${atur}
       <div class="card">${list}</div>
       <div class="foot">${t('Modal bisa diisi sendiri, dihitung dari resep bahan baku, atau dari isi paket. Harga jual disarankan dari target margin.')}</div>`;
+  }
+
+  // Kartu "barang hampir habis" di atas daftar produk (fitur stok).
+  function viewHampirHabis(produk) {
+    if (!fitur().stok) return '';
+    const list = St.hampirHabis(produk);
+    if (!list.length) return '';
+    const habis = list.filter((x) => x.habis).length;
+    const tampil = list.slice(0, 6);
+    return `<div class="card hampir-habis" id="hampirHabis"><div class="atas"><span class="ik" aria-hidden="true">!</span><div class="isi">
+        <div class="label">${t('{n} barang hampir habis', { n: list.length })}</div>
+        <div class="small muted">${habis ? t('{n} sudah habis. Ketuk barang untuk menambah stok.', { n: habis }) : t('Ketuk barang untuk menambah stok.')}</div></div></div>
+      <ul class="list">${tampil.map((x) => `<li><button class="baris-habis" data-act="produk-ubah" data-id="${esc(x.id)}">
+        <span>${esc(x.nama)}${x.varian ? ` <span class="small muted">· ${esc(x.varian)}</span>` : ''}</span>
+        <span class="tag stok ${x.habis ? 'habis' : 'tipis'}">${x.habis ? t('Habis') : t('Sisa {n}', { n: angka.format(x.sisa) })}</span></button></li>`).join('')}</ul>
+      ${list.length > tampil.length ? `<div class="small muted">${t('dan {n} lainnya', { n: list.length - tampil.length })}</div>` : ''}
+      <div class="tombol"><button class="btn kecil" data-act="belanja-wa">${t('Kirim daftar belanja (WA)')}</button></div></div>`;
+  }
+
+  // Daftar belanja barang yang hampir habis, dikirim lewat WhatsApp (ke diri sendiri atau supplier).
+  function kirimDaftarBelanja() {
+    const list = St.hampirHabis(produkList());
+    if (!list.length) return;
+    const nama = profil().namaUsaha;
+    const teks = [`*${t('Daftar belanja')}*${nama ? ` · ${nama}` : ''}`, '',
+      ...list.map((x) => `- ${x.nama}${x.varian ? ` (${x.varian})` : ''}: ${x.habis ? t('habis') : t('sisa {n}', { n: angka.format(x.sisa) })}`)].join('\n');
+    window.open('https://wa.me/?text=' + encodeURIComponent(teks), '_blank', 'noopener');
   }
 
   function viewBahan() {
@@ -1872,6 +1951,7 @@
       modeOwner,
       viewAkunHp() && jadiLipat('akunHp', viewAkunHp()),
       jadiLipat('profil', profilUsaha),
+      jadiLipat('jenis', viewJenisUsaha()),
       jadiLipat('qris', viewCaraBayar()),
       jadiLipat('merek', viewMerek()),
       jadiLipat('pengaturan', viewPengaturan()),
@@ -1881,6 +1961,28 @@
       jadiLipat('kunci', viewModeKasir(), !!ui.kunciMsg),
       viewGabung() && jadiLipat('gabung', viewGabung(), !!ui.gabungMsg),
     ].filter(Boolean).join('');
+  }
+
+  // Akun → Jenis usaha & fitur. Fitur bisa dinyalakan/dimatikan sendiri; data tidak pernah dihapus.
+  function viewJenisUsaha() {
+    const p = profil();
+    const jenis = St.jenisUsaha(p);
+    const f = St.fitur(p);
+    const daftar = [
+      ['stok', 'Stok barang', 'Tanda stok di kasir, stok per ukuran/warna, dan peringatan hampir habis.'],
+      ['kode', 'Kode barang / barcode', 'Cari barang dengan nama atau kode, bisa pakai scanner barcode.'],
+      ['garansi', 'Garansi di struk', 'Misalnya "Garansi 30 hari" di bawah nama barang.'],
+      ['resep', 'Resep & bahan baku', 'Modal dihitung dari resep bahan baku (HPP).'],
+    ];
+    return `<div class="group-title">${t('Jenis usaha & fitur')}</div><div class="card stack" id="jenisUsaha">
+      <div class="seg kecil" role="group" aria-label="${t('Jenis usaha')}">${JENIS_USAHA.map(([k, nama]) =>
+        `<button data-act="jenis-usaha" data-j="${k}" aria-pressed="${jenis === k}">${t(nama)}</button>`).join('')}</div>
+      <div class="small muted">${t(JENIS_USAHA.find((j) => j[0] === jenis)[2])}</div>
+      ${daftar.map(([k, nama, ket]) => `<div class="row fitur-baris"><div><div class="label">${t(nama)}</div><div class="small muted">${t(ket)}</div></div>
+        <div class="seg kecil saklar" role="group" aria-label="${t(nama)}"><button data-act="fitur" data-k="${k}" data-v="1" aria-pressed="${f[k]}">${t('Ya')}</button>
+          <button data-act="fitur" data-k="${k}" data-v="" aria-pressed="${!f[k]}">${t('Tidak')}</button></div></div>`).join('')}
+      <div class="small muted">${t('Kasir, laporan, tagihan, dan QRIS sama untuk semua jenis usaha. Mengganti jenis usaha atau mematikan fitur tidak menghapus data.')}</div>
+    </div>`;
   }
 
   // Owner: masuk dengan Face ID / sidik jari di HP ini, sebagai pengganti mengetik kata sandi.
@@ -2552,12 +2654,15 @@
     const paket = d.paket || [];
     const adaBahan = bahanList().length > 0;
     ui.foto = d.foto || null;
+    const f = fitur();
     const seg = [['manual', t('Isi sendiri')], ['resep', t('Dari resep')], ['paket', t('Paket')]]
+      .filter(([k]) => k !== 'resep' || f.resep || mode === 'resep')
       .map(([k, l]) => `<button type="button" data-act="mode-modal" data-m="${k}" aria-pressed="${mode === k}">${l}</button>`).join('');
     dialog.innerHTML = `<form id="formProduk" class="stack" method="dialog">
       <div class="row"><h3>${rec ? t('Ubah produk') : t('Produk baru')}</h3><button type="button" class="link" data-act="tutup">${t('Tutup')}</button></div>
       <div class="field"><span class="lbl">${t('Foto produk (boleh kosong)')}</span><div id="fotoProduk" class="foto-form"></div></div>
       <label class="field"><span>${t('Nama produk')}</span><input name="nama" required value="${esc(d.nama)}" placeholder="${t('Contoh: Keripik pedas 100 g')}"></label>
+      ${f.kode ? `<label class="field"><span>${t('Kode barang / barcode (boleh kosong)')}</span><input name="kode" maxlength="${St.MAKS_KODE}" autocomplete="off" value="${esc(d.kode || '')}" placeholder="${t('Contoh: SPT-0142')}"></label>` : ''}
       ${isianKategori(d)}
       <label class="field"><span>${t('Satuan jual')}</span><input name="satuan" value="${esc(d.satuan || '')}" placeholder="${t('pcs, porsi, gelas')}"></label>
       <div class="field"><span class="lbl">${t('Modal per satuan')}</span><div class="seg kecil">${seg}</div></div>
@@ -2590,8 +2695,11 @@
       </div>
       <label class="field"><span>${t('Harga jual (Rp)')}</span><input name="harga" type="number" inputmode="decimal" min="0" step="any" required value="${esc(d.harga)}"></label>
       <div class="small muted" id="ringkasLaba"></div>
+      ${f.garansi ? `<label class="field"><span>${t('Garansi di struk (boleh kosong)')}</span><input name="garansi" maxlength="${St.MAKS_GARANSI}" value="${esc(d.garansi || '')}" placeholder="${t('Contoh: Garansi 30 hari')}"></label>` : ''}
       ${isianVarian(d, id)}
       <label class="field" data-bagian-stok ${mode === 'paket' ? 'hidden' : ''}><span>${labelStok(mode)}</span><input name="stok" type="number" inputmode="decimal" step="any" value="${d.stok == null ? '' : esc(d.stok)}"></label>
+      ${f.stok ? `<div class="hint stack" id="stokVarian" hidden></div>
+      <label class="field" data-bagian-batas ${mode === 'paket' ? 'hidden' : ''}><span>${t('Ingatkan kalau stok tinggal')}</span><input name="stokMin" type="number" inputmode="numeric" min="0" step="any" value="${d.stokMin == null ? '' : esc(d.stokMin)}" placeholder="${St.BATAS_BAWAAN}"></label>` : ''}
       <div class="row">
         ${rec ? `<button type="button" class="btn danger" data-act="produk-hapus" data-id="${rec.id}">${t('Hapus')}</button>` : '<span></span>'}
         <button class="btn primary">${t('Simpan')}</button>
@@ -2599,6 +2707,8 @@
       <input type="hidden" name="produkId" value="${rec ? rec.id : ''}">
     </form>`;
     ui.pilihanHtml = null;
+    ui.stokVarianSig = null;
+    ui.stokVarianAwal = d.stokVarian || null;
     renderFotoForm();
     hitungForm();
     if (!dialog.open) dialog.showModal();
@@ -2608,7 +2718,8 @@
 
   // Satu pilihan di dalam kelompok varian (form produk).
   function barisPilihan(p) {
-    return `<div class="baris pilihan" data-baris="pilihan" data-pid="${esc((p && p.id) || '')}">
+    const pid = (p && p.id) || 'o' + Math.random().toString(36).slice(2, 9);
+    return `<div class="baris pilihan" data-baris="pilihan" data-pid="${esc(pid)}">
       <input name="vpn" maxlength="${V.MAKS}" value="${esc((p && p.nama) || '')}" placeholder="${t('Nama pilihan')}" aria-label="${t('Nama pilihan')}">
       <input name="vph" type="number" inputmode="decimal" min="0" step="any" value="${p && p.harga ? esc(p.harga) : ''}" placeholder="+0" aria-label="${t('Tambah harga (Rp)')}">
       <button type="button" class="hapus" data-act="hapus-baris" aria-label="${t('Hapus baris')}">×</button></div>`;
@@ -2634,7 +2745,7 @@
   function isianVarian(d, id) {
     const adaV = V.ada(d);
     const lain = produkList().filter((p) => p.id !== id && V.ada(p.data));
-    const contoh = V.CONTOH.map((c) => `<button type="button" data-act="varian-contoh" data-k="${c.kode}">${esc(t(c.nama))}</button>`).join('');
+    const contoh = V.contohUntuk(St.jenisUsaha(profil())).map((c) => `<button type="button" data-act="varian-contoh" data-k="${c.kode}">${esc(t(c.nama))}</button>`).join('');
     const salin = lain.length
       ? `<select name="salinVarian" aria-label="${t('Salin varian dari produk lain…')}"><option value="">${t('Salin varian dari produk lain…')}</option>${lain.map((p) => `<option value="${p.id}">${esc(p.data.nama)} (${esc(V.ringkas(p.data.varian))})</option>`).join('')}</select>`
       : '';
@@ -2642,7 +2753,7 @@
       <div class="row"><span class="lbl" style="margin-bottom:0">${t('Punya varian / tambahan?')}</span>
         <div class="seg kecil saklar" role="group"><button type="button" data-act="varian-saklar" data-v="1" aria-pressed="${adaV}">${t('Ya')}</button>
           <button type="button" data-act="varian-saklar" data-v="" aria-pressed="${!adaV}">${t('Tidak')}</button></div></div>
-      <div class="small muted" style="margin:6px 4px 0">${t('Misalnya ukuran, topping, atau level pedas. Kasir memilihnya saat produk diketuk.')}</div>
+      <div class="small muted" style="margin:6px 4px 0">${t(St.jenisUsaha(profil()) === 'toko' ? 'Misalnya ukuran atau warna. Kasir memilihnya saat produk diketuk.' : 'Misalnya ukuran, topping, atau level pedas. Kasir memilihnya saat produk diketuk.')}</div>
       <div id="isiVarian" class="stack" style="margin-top:12px" ${adaV ? '' : 'hidden'}>
         <div id="kelompokVarian" class="stack">${adaV ? d.varian.map(kelompokVarian).join('') : ''}</div>
         <div class="small muted">${t('Tambah dari contoh, atau buat sendiri:')}</div>
@@ -2677,13 +2788,20 @@
     const rec = ambilKasir(id);
     if (!rec || !V.ada(rec.data)) return;
     const d = rec.data;
-    const bawaan = new Set(V.pilih(d.varian, []).ids);
+    let awal = [];
+    // Stok per ukuran/warna: mulai dari kombinasi pertama yang masih ada stoknya.
+    if (St.pakaiStokVarian(d)) {
+      const ada = St.kombinasi(d.varian).find((c) => sisaKombinasi(id, c.kunci) > 0);
+      if (ada) awal = ada.kunci.split(',');
+    }
+    const bawaan = new Set(V.pilih(d.varian, awal).ids);
     const kelompok = d.varian.map((g, gi) => `<fieldset class="varian-pilih"><legend><span>${esc(g.nama)}</span><span class="small muted">${t(g.banyak ? 'boleh lebih dari satu' : 'pilih satu')}</span></legend>
       ${g.pilihan.map((o) => `<label class="opsi"><input type="${g.banyak ? 'checkbox' : 'radio'}" name="g${gi}" value="${esc(o.id)}" ${bawaan.has(o.id) ? 'checked' : ''}>
-        <span class="nm">${esc(o.nama)}</span><span class="hg">${o.harga ? '+ ' + rp(o.harga) : g.banyak ? t('Gratis') : rp(d.harga)}</span></label>`).join('')}</fieldset>`).join('');
+        <span class="nm">${esc(o.nama)}${!g.banyak && St.pakaiStokVarian(d) ? ` <span class="sisa-opsi" data-sisa="${esc(o.id)}"></span>` : ''}</span><span class="hg">${o.harga ? '+ ' + rp(o.harga) : g.banyak ? t('Gratis') : rp(d.harga)}</span></label>`).join('')}</fieldset>`).join('');
     dialog.innerHTML = `<form id="formVarian" class="stack" method="dialog">
-      <div class="row"><h3>${esc(d.nama)}</h3><button type="button" class="link" data-act="tutup">${t('Tutup')}</button></div>
+      <div class="row"><div><h3>${esc(d.nama)}</h3>${infoBarang(d)}</div><button type="button" class="link" data-act="tutup">${t('Tutup')}</button></div>
       ${kelompok}
+      <div class="small" id="sisaVarian" hidden></div>
       <label class="field"><span>${t('Catatan (boleh kosong)')}</span><input name="catatan" maxlength="${V.MAKS_CATATAN}" autocomplete="off" placeholder="${t('Contoh: es sedikit')}"></label>
       <input type="hidden" name="produkId" value="${esc(id)}"><input type="hidden" name="qty" value="1">
       <div class="row"><div class="qty"><button type="button" data-act="varian-qty" data-n="-1" aria-label="${t('Kurangi')}">−</button><span id="varianQty">1</span>
@@ -2696,6 +2814,92 @@
 
   const idsVarianForm = (f) => $$('fieldset input:checked', f).map((el) => el.value);
 
+  // Tambah satu produk ke keranjang (ketuk ubin, tombol +, atau hasil scan).
+  function tambahKeKeranjang(id, dari) {
+    if (!bisaTambah(id)) { bunyi('gagal'); return false; }
+    bunyi('tik');
+    ui.cart[id] = (ui.cart[id] || 0) + 1;
+    ui.trxTerakhir = null;
+    render();
+    animasiTambah(V.urai(id).produkId, dari);
+    return true;
+  }
+
+  // Tampilkan hanya ubin yang cocok dengan pencarian, tanpa menggambar ulang (supaya keyboard tetap terbuka).
+  function saringBarang() {
+    let ada = false;
+    $$('.grid .tile[data-id]').forEach((el) => {
+      const d = cariKasir(el.dataset.id);
+      el.hidden = !(d && St.cocok(d, ui.cari));
+      if (!el.hidden) ada = true;
+    });
+    const kosong = $('#cariKosong');
+    if (kosong) kosong.hidden = ada;
+  }
+
+  // Kode dari scanner / kamera, atau Enter di kotak cari: masukkan barangnya ke keranjang.
+  function pilihKode(kode) {
+    const tampil = $$('.grid .tile[data-id]:not([hidden])');
+    const rec = St.cariKode(produkKasir(), kode) || (tampil.length === 1 ? ambilKasir(tampil[0].dataset.id) : null);
+    if (!rec) { bunyi('gagal'); toast(t('Barang dengan kode {kode} tidak ditemukan', { kode })); return; }
+    ui.cari = '';
+    if (V.ada(rec.data)) { render(); bukaPilihVarian(rec.id); return; }
+    if (!tambahKeKeranjang(rec.id, false)) { toast(t('Stok tidak cukup')); render(); }
+  }
+
+  // Scan barcode dengan kamera HP (browser yang punya BarcodeDetector, mis. Chrome Android).
+  async function bukaScan() {
+    tutupScan();
+    dialog.innerHTML = `<div class="stack"><div class="row"><h3>${t('Scan barcode')}</h3><button type="button" class="link" data-act="tutup">${t('Tutup')}</button></div>
+      <video id="videoScan" class="video-scan" playsinline muted autoplay></video>
+      <div class="small muted">${t('Arahkan kamera ke barcode barang.')}</div></div>`;
+    if (!dialog.open) dialog.showModal();
+    dialog.addEventListener('close', tutupScan, { once: true });
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      if (!dialog.open || !$('#videoScan')) { stream.getTracks().forEach((x) => x.stop()); return; }
+      const video = $('#videoScan');
+      video.srcObject = stream;
+      const detektor = new window.BarcodeDetector();
+      ui.scan = { stream, timer: null };
+      const cek = async () => {
+        if (!ui.scan) return;
+        try {
+          const hasil = video.readyState >= 2 ? await detektor.detect(video) : [];
+          if (hasil.length && ui.scan) { const kode = hasil[0].rawValue; dialog.close(); pilihKode(kode); return; }
+        } catch (e) { /* coba lagi */ }
+        if (ui.scan) ui.scan.timer = setTimeout(cek, 250);
+      };
+      cek();
+    } catch (e) {
+      dialog.close();
+      toast(t('Kamera tidak bisa dibuka'));
+    }
+  }
+
+  function tutupScan() {
+    if (!ui.scan) return;
+    clearTimeout(ui.scan.timer);
+    ui.scan.stream.getTracks().forEach((x) => x.stop());
+    ui.scan = null;
+  }
+
+  // Kode barang dan garansi di bawah nama produk (layar pilihan kasir).
+  function infoBarang(d) {
+    const f = fitur();
+    const isi = [f.kode && d.kode, f.garansi && d.garansi].filter(Boolean).map(esc).join(' · ');
+    return isi ? `<div class="kode-barang">${isi}</div>` : '';
+  }
+
+  // Sisa stok satu kombinasi ukuran/warna, dikurangi yang sudah ada di keranjang.
+  function sisaKombinasi(produkId, k) {
+    const d = cariKasir(produkId);
+    const sisa = St.sisaVarian(d, k);
+    if (sisa == null) return Infinity;
+    const isi = St.perVarian(ui.cart, cariKasir, V.urai)[produkId] || {};
+    return sisa - (isi[k] || 0);
+  }
+
   function hitungVarian() {
     const f = $('#formVarian');
     if (!f) return;
@@ -2704,7 +2908,26 @@
     const qty = Math.max(1, num(f.qty.value));
     const pil = V.pilih(rec.data.varian, idsVarianForm(f));
     $('#varianQty').textContent = qty;
-    $('#varianTambah').textContent = t('Tambah · {total}', { total: rp((rec.data.harga + pil.tambah) * qty) });
+    const tombol = $('#varianTambah');
+    tombol.textContent = t('Tambah · {total}', { total: rp((rec.data.harga + pil.tambah) * qty) });
+    tombol.disabled = false;
+    const d = rec.data;
+    if (St.pakaiStokVarian(d)) {
+      // Sisa stok tiap pilihan kalau pilihan lain tetap seperti sekarang.
+      const ids = pil.ids;
+      St.kelompokStok(d.varian).forEach((g) => g.pilihan.forEach((o) => {
+        const lain = ids.filter((x) => !g.pilihan.some((p) => p.id === x));
+        const n = sisaKombinasi(rec.id, St.kunci(d.varian, lain.concat(o.id)));
+        const el = $(`[data-sisa="${CSS.escape(o.id)}"]`, f);
+        if (el) { el.textContent = n > 0 ? t('sisa {n}', { n: angka.format(n) }) : t('habis'); el.className = 'sisa-opsi' + (n <= 0 ? ' habis' : n <= St.batas(d) ? ' tipis' : ''); }
+      }));
+      const sisa = sisaKombinasi(rec.id, St.kunci(d.varian, ids));
+      const info = $('#sisaVarian');
+      info.hidden = false;
+      info.className = 'small ' + (sisa <= 0 ? 'err' : sisa <= St.batas(d) ? 'warn' : 'muted');
+      info.textContent = sisa <= 0 ? t('Pilihan ini sedang habis. Pilih ukuran/warna lain.') : t('Sisa stok pilihan ini: {n}', { n: angka.format(sisa) });
+      if (qty > sisa) { tombol.disabled = true; if (sisa > 0) tombol.textContent = t('Stok tidak cukup'); }
+    }
   }
 
   function simpanPilihVarian(f) {
@@ -2895,13 +3118,56 @@
     d.modal = mode === 'manual' ? num(f.modal.value) : H.modalProduk(d, cari);
     const stok = f.stok.value.trim();
     d.stok = mode === 'paket' || stok === '' ? null : num(stok);
+    // Kode barang, garansi, dan batas hampir habis (js/stok.js). Data lama dibiarkan kalau fiturnya dimatikan.
+    const lama = (f.produkId.value && cari(f.produkId.value)) || {};
+    const kode = f.kode ? St.rapikanKode(f.kode.value) : lama.kode;
+    if (kode) d.kode = kode;
+    const garansi = f.garansi ? St.rapikanGaransi(f.garansi.value) : lama.garansi;
+    if (garansi) d.garansi = garansi;
+    const min = f.stokMin ? f.stokMin.value.trim() : lama.stokMin == null ? '' : String(lama.stokMin);
+    if (min !== '') d.stokMin = Math.max(0, num(min));
+    // Stok per ukuran/warna.
+    if (f.stokMin && mode !== 'paket' && St.kombinasi(d.varian).length) {
+      const sv = St.rapikanStokVarian(d.varian, Object.fromEntries($$('[name=sv]', f).map((el) => [el.dataset.k, el.value.trim()])));
+      if (Object.keys(sv).length) { d.stokVarian = sv; d.stok = St.jumlah(sv); } else d.stok = null;
+    }
     return d;
+  }
+
+  // Isian stok per kombinasi ukuran/warna di form produk (fitur stok).
+  function renderStokVarian(f) {
+    const el = $('#stokVarian', f);
+    if (!el) return;
+    const varian = bacaVarianForm(f);
+    const kombi = f.mode.value === 'paket' ? [] : St.kombinasi(varian);
+    const sig = JSON.stringify(kombi) + (St.terlaluBanyak(varian) ? '!' : '');
+    if (sig === ui.stokVarianSig) return;
+    // Ingat angka yang sudah diketik sebelum isian dibuat ulang.
+    const isi = Object.assign({}, ui.stokVarianAwal || {});
+    $$('[name=sv]', el).forEach((i) => { isi[i.dataset.k] = i.value.trim(); });
+    ui.stokVarianAwal = isi;
+    ui.stokVarianSig = sig;
+    const satu = $('[data-bagian-stok]', f);
+    satu.hidden = f.mode.value === 'paket' || kombi.length > 0;
+    el.hidden = !kombi.length && !St.terlaluBanyak(varian);
+    if (St.terlaluBanyak(varian)) {
+      el.innerHTML = `<div class="small warn">${t('Kombinasi pilihan terlalu banyak (maks. {n}). Stok dihitung per produk saja.', { n: St.MAKS_KOMBINASI })}</div>`;
+      return;
+    }
+    const awal = Object.keys(isi).length ? isi : (f.stok.value.trim() && kombi.length === 1 ? { [kombi[0].kunci]: f.stok.value.trim() } : {});
+    el.innerHTML = kombi.length ? `<div><div class="label">${t('Stok per pilihan')}</div><div class="small muted">${t('Kosongkan semua kalau stok tidak dihitung.')}</div></div>
+      <div class="stok-varian">${kombi.map((c) => `<label class="baris-stok"><span>${esc(c.label)}</span>
+        <input name="sv" data-k="${esc(c.kunci)}" type="number" inputmode="numeric" min="0" step="any" value="${esc(awal[c.kunci] == null ? '' : awal[c.kunci])}" aria-label="${t('Stok {nama}', { nama: esc(c.label) })}"></label>`).join('')}</div>
+      <div class="small muted" id="stokVarianTotal"></div>` : '';
   }
 
   function hitungForm() {
     const f = $('#formProduk');
     if (!f) return;
+    renderStokVarian(f);
     const d = bacaFormProduk(f);
+    const tot = $('#stokVarianTotal');
+    if (tot) tot.textContent = d.stokVarian ? t('Total stok: {n}', { n: angka.format(d.stok) }) : '';
     $$('[data-baris="resep"]', f).forEach((el) => { $('.unit', el).textContent = satuanBahan(cari($('[name=rb]', el).value)); });
     $('#hpp').textContent = rp(d.modal);
     const pilihan = H.pilihanHarga(d.modal, num(f.target.value));
@@ -2931,6 +3197,9 @@
     const stok = $('[data-bagian-stok]', f);
     stok.hidden = mode === 'paket';
     stok.querySelector('span').textContent = labelStok(mode);
+    const batas = $('[data-bagian-batas]', f);
+    if (batas) batas.hidden = mode === 'paket';
+    ui.stokVarianSig = null;
     hitungForm();
   }
 
@@ -3069,10 +3338,17 @@
       judul: p.namaUsaha || t('Struk penjualan'),
       kontak: p.kontak || '',
       waktu: w,
-      items: trx.data.items.map((i) => ({ nama: V.namaItem(i), catatan: i.catatan || '', rinci: `${angka.format(i.qty)} × ${rp(i.harga)}`, jumlah: rp(i.qty * i.harga) })),
+      items: trx.data.items.map((i) => ({ nama: V.namaItem(i), catatan: i.catatan || '', garansi: garansiItem(i), rinci: `${angka.format(i.qty)} × ${rp(i.harga)}`, jumlah: rp(i.qty * i.harga) })),
       total: rp(trx.data.total),
       rincian: rincianBayar(trx.data, bayar),
     };
+  }
+
+  // Garansi barang di struk (fitur garansi), dari data produk saat ini.
+  function garansiItem(i) {
+    if (!fitur().garansi) return '';
+    const d = cariKasir(i.produkId);
+    return (d && d.garansi) || '';
   }
 
   // Baris di bawah total struk, sesuai cara bayar.
@@ -3088,7 +3364,7 @@
   function strukTeks(s) {
     return [
       `*${s.judul}*`, s.kontak, s.waktu, '',
-      ...s.items.map((i) => `${i.nama}${i.catatan ? `\n  (${i.catatan})` : ''}\n  ${i.rinci} = ${i.jumlah}`), '',
+      ...s.items.map((i) => `${i.nama}${i.catatan ? `\n  (${i.catatan})` : ''}${i.garansi ? `\n  ${i.garansi}` : ''}\n  ${i.rinci} = ${i.jumlah}`), '',
       `*${t('Total')}: ${s.total}*`, ...s.rincian.map(([l, v]) => `${l}: ${v}`), '', t('Terima kasih!'),
     ].filter((x, i) => x !== '' || i > 2).join('\n');
   }
@@ -3102,7 +3378,7 @@
     const font = (ukuran, tebal) => `${tebal ? '700 ' : ''}${ukuran}px -apple-system, "Segoe UI", Roboto, sans-serif`;
     const judulFont = `italic 800 40px "Exo 2", "Segoe UI", sans-serif`;
     const L = logo ? 110 : 0; // tinggi tempat logo di atas nama usaha
-    const tinggi = 260 + L + (s.kontak ? 34 : 0) + s.items.length * 70 + s.items.filter((i) => i.catatan).length * 28 + 190;
+    const tinggi = 260 + L + (s.kontak ? 34 : 0) + s.items.length * 70 + (s.items.filter((i) => i.catatan).length + s.items.filter((i) => i.garansi).length) * 28 + 190;
     c.width = W;
     c.height = tinggi;
     ctx.fillStyle = '#ffffff';
@@ -3140,6 +3416,7 @@
       ctx.font = font(22);
       ctx.fillStyle = '#5d6a88';
       if (i.catatan) { ctx.fillText(`“${i.catatan}”`, pad, y, W - pad * 2); y += 28; }
+      if (i.garansi) { ctx.fillText(i.garansi, pad, y, W - pad * 2); y += 28; }
       ctx.fillText(i.rinci, pad, y);
       ctx.textAlign = 'right';
       ctx.fillStyle = '#13203f';
@@ -3370,6 +3647,8 @@
         const i = { produkId: x.rec.id, nama: x.rec.data.nama, qty: x.qty, harga: x.harga };
         if (x.varian) i.varian = x.varian;
         if (x.catatan) i.catatan = x.catatan;
+        // Stok per ukuran/warna (js/stok.js).
+        if (St.pakaiStokVarian(x.rec.data)) i.sv = St.kunci(x.rec.data.varian, V.urai(x.kunci).ids);
         return i;
       }),
     };
@@ -3538,6 +3817,7 @@
       case 'dampak-pakai': terapkanDampak(id, num(el.dataset.h)); break;
       case 'dampak-biarkan': terapkanDampak(id, 0); break;
       case 'produksi': bukaProduksi(id); break;
+      case 'belanja-wa': kirimDaftarBelanja(); break;
       case 'pengeluaran-baru': bukaFormPengeluaran(); break;
       case 'pengeluaran-ubah': bukaFormPengeluaran(id); break;
       case 'pengeluaran-hapus':
@@ -3549,14 +3829,22 @@
         break;
       case 'struk': bukaStruk(id); break;
       case 'struk-bagikan': bagikanStruk(); break;
-      case 'tambah-keranjang': {
-        if (!bisaTambah(id)) { bunyi('gagal'); break; }
-        bunyi('tik');
-        const dari = el.classList.contains('tile');
-        ui.cart[id] = (ui.cart[id] || 0) + 1;
-        ui.trxTerakhir = null;
+      case 'tambah-keranjang': tambahKeKeranjang(id, el.classList.contains('tile')); break;
+      case 'scan': bukaScan(); break;
+      case 'jenis-usaha': {
+        const j = el.dataset.j;
+        if (St.jenisUsaha(profil()) === j && profil().jenisUsaha) break;
+        const p = Object.assign({}, profil(), { jenisUsaha: j });
+        delete p.fitur; // fitur ikut jenis usaha yang baru
+        change(() => store.put('profil', p, 'profil'));
         render();
-        animasiTambah(V.urai(id).produkId, dari);
+        toast(t('Fitur disesuaikan untuk {jenis}', { jenis: t(JENIS_USAHA.find((x) => x[0] === j)[1]) }));
+        break;
+      }
+      case 'fitur': {
+        const p = profil();
+        ubahProfil({ jenisUsaha: St.jenisUsaha(p), fitur: Object.assign({}, St.fitur(p), { [el.dataset.k]: !!el.dataset.v }) });
+        render();
         break;
       }
       case 'kurang':
@@ -3768,6 +4056,7 @@
         if (p && p.wa && !ui.pelanggan.wa) { ui.pelanggan.wa = p.wa; $('#pelangganWa').value = p.wa; }
       }
     }
+    if (e.target.id === 'cariBarang') { ui.cari = e.target.value; saringBarang(); }
     if (e.target.id === 'bayar') {
       ui.bayar = e.target.value;
       const total = isiKeranjang().reduce((s, x) => s + x.harga * x.qty, 0);
@@ -3812,6 +4101,11 @@
       dialog.close();
       render();
       toast(t('Produk tersimpan'));
+    }
+    if (f.id === 'formCari') {
+      e.preventDefault();
+      if (f.cariBarang.value.trim()) pilihKode(f.cariBarang.value.trim());
+      return;
     }
     if (f.id === 'formVarian') {
       e.preventDefault();

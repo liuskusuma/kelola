@@ -216,7 +216,8 @@ async function tab(ctx, errors) {
   const hp = await device(browser);
   const p = hp.page;
 
-  // 1. Pakai tanpa login: tambah produk lewat kalkulator harga.
+  // 1. Pakai tanpa login: pilih jenis usaha, lalu tambah produk lewat kalkulator harga.
+  await p.click('#pilihJenis [data-j=fnb]');
   await p.click('text=Tambah produk pertama');
   await p.fill('input[name=nama]', 'Keripik pedas');
   await p.fill('input[name=modal]', '6000');
@@ -251,7 +252,7 @@ async function tab(ctx, errors) {
   await p.fill('input[name=password]', 'rahasia123');
   await p.click('#formAuth button');
   await p.waitForFunction(() => document.querySelector('#syncBadge').textContent === 'Tersimpan', null, { timeout: 5000 });
-  assert.equal(rows.size, 2, 'produk + transaksi ada di cloud');
+  assert.equal(rows.size, 3, 'profil (jenis usaha) + produk + transaksi ada di cloud');
 
   // 4. Perangkat kedua login dan melihat data yang sama.
   const laptop = await device(browser);
@@ -880,6 +881,7 @@ async function tab(ctx, errors) {
   // 25. Varian dan tambahan: diatur di form produk, dipilih di kasir, tercatat di penjualan dan struk.
   const hpVarian = await device(browser);
   const v = hpVarian.page;
+  await v.click('#pilihJenis [data-j=fnb]');
   await v.click('text=Tambah produk pertama');
   await v.fill('input[name=nama]', 'Es kopi susu');
   await v.fill('input[name=modal]', '7000');
@@ -1123,7 +1125,114 @@ async function tab(ctx, errors) {
     assert.equal(norm(await o.textContent('#versiHalaman')), 'Kelola · Ver ' + versi);
   }
 
-  assert.deepEqual(hp.errors.concat(laptop.errors, hpStaff.errors, baru.errors, hpVarian.errors, hpOwner.errors), []);
+  // 27. Toko barang: kode barang, garansi, stok per ukuran/warna, hampir habis.
+  const hpToko = await device(browser);
+  const k = hpToko.page;
+  assert.equal(await k.locator('#pilihJenis .jenis-usaha').count(), 3);
+  await k.click('#pilihJenis [data-j=toko]');
+  await k.waitForSelector('#toast.show');
+  assert.equal(norm(await k.textContent('#toast')), 'Fitur disesuaikan untuk Toko barang');
+  assert.deepEqual(await k.evaluate(() => [Kelola.store.get('profil').data.jenisUsaha, Kelola.store.get('profil').data.fitur]), ['toko', undefined]);
+  await k.click('nav >> text=Produk');
+  assert.equal(await k.locator('[data-act=produk-tab]').count(), 0, 'tanpa tab Bahan baku');
+  await k.click('text=+ Tambah produk');
+  assert.equal(await k.locator('[data-act=mode-modal][data-m=resep]').count(), 0, 'tanpa modal dari resep');
+  await k.fill('input[name=nama]', 'Sepatu Lari Swift');
+  await k.fill('input[name=kode]', 'SPT-0142');
+  await k.fill('input[name=modal]', '300000');
+  await k.fill('input[name=harga]', '489000');
+  await k.fill('input[name=garansi]', 'Garansi 30 hari');
+  await k.click('[data-act=varian-saklar][data-v="1"]');
+  assert.deepEqual(await k.locator('[data-act=varian-contoh]').allTextContents(), ['Warna', 'Ukuran', 'Tambahan']);
+  await k.click('[data-act=varian-contoh][data-k=warna]');
+  await k.click('[data-act=varian-grup-baru]');
+  await k.fill('.varian-grup >> nth=1 >> input[name=vn]', 'Ukuran');
+  await k.fill('.varian-grup >> nth=1 >> input[name=vpn] >> nth=0', '40');
+  await k.fill('.varian-grup >> nth=1 >> input[name=vpn] >> nth=1', '41');
+  await k.waitForSelector('#stokVarian:not([hidden])');
+  assert.equal(await k.locator('[data-bagian-stok]').isHidden(), true, 'stok satu angka disembunyikan');
+  assert.deepEqual((await k.locator('#stokVarian .baris-stok span').allTextContents()).map(norm), ['Hitam · 40', 'Hitam · 41', 'Putih · 40', 'Putih · 41']);
+  await k.fill('#stokVarian input[name=sv] >> nth=0', '5');
+  await k.fill('#stokVarian input[name=sv] >> nth=1', '2');
+  await k.fill('#stokVarian input[name=sv] >> nth=2', '0');
+  await k.fill('#stokVarian input[name=sv] >> nth=3', '4');
+  assert.equal(norm(await k.textContent('#stokVarianTotal')), 'Total stok: 11');
+  await k.click('#formProduk button.primary');
+  await k.click('text=+ Tambah produk');
+  await k.fill('input[name=nama]', 'Raket Pro 88');
+  await k.fill('input[name=kode]', 'RKT-0031');
+  await k.fill('input[name=modal]', '400000');
+  await k.fill('input[name=harga]', '650000');
+  await k.fill('input[name=stok]', '5');
+  await k.fill('input[name=stokMin]', '5');
+  await k.click('#formProduk button.primary');
+  const sepatu = await k.evaluate(() => Kelola.store.list('produk').find((r) => r.data.nama === 'Sepatu Lari Swift'));
+  assert.equal(sepatu.data.kode, 'SPT-0142');
+  assert.equal(sepatu.data.garansi, 'Garansi 30 hari');
+  assert.equal(sepatu.data.stok, 11);
+  assert.deepEqual(Object.values(sepatu.data.stokVarian), [5, 2, 0, 4]);
+  // Daftar produk: kode barang, tanda stok, dan kartu hampir habis.
+  let habisTeks = norm(await k.textContent('#hampirHabis'));
+  assert.ok(habisTeks.includes('3 barang hampir habis') && habisTeks.includes('Hitam · 41') && habisTeks.includes('Putih · 40') && habisTeks.includes('Raket Pro 88'), habisTeks);
+  assert.ok(norm(await k.textContent('main .card:has(.kode-barang)')).includes('RKT-0031'));
+  // Kasir: cari, kode barang di ubin, Enter dengan kode membuka pilihan.
+  await k.click('nav >> text=Kasir');
+  assert.equal(norm(await k.textContent('.tile:has-text("Raket") .tag.stok')), 'Sisa 5');
+  await k.fill('#cariBarang', 'raket');
+  assert.equal(await k.locator('.grid .tile:visible').count(), 1);
+  await k.fill('#cariBarang', 'tidak ada');
+  assert.equal(await k.locator('#cariKosong').isVisible(), true);
+  await k.fill('#cariBarang', 'spt-0142');
+  await k.press('#cariBarang', 'Enter');
+  await k.waitForSelector('#formVarian');
+  assert.ok(norm(await k.textContent('#formVarian')).includes('SPT-0142 · Garansi 30 hari'));
+  assert.equal(await k.locator('#formVarian .opsi:has-text("Hitam") input').isChecked(), true);
+  assert.equal(norm(await k.textContent('#sisaVarian')), 'Sisa stok pilihan ini: 5');
+  await k.click('#formVarian .opsi:has-text("Putih")');
+  assert.equal(norm(await k.textContent('#sisaVarian')), 'Pilihan ini sedang habis. Pilih ukuran/warna lain.');
+  assert.equal(await k.locator('#varianTambah').isDisabled(), true);
+  assert.equal(norm(await k.textContent('#formVarian .opsi:has-text("40") .sisa-opsi')), 'habis');
+  await k.click('#formVarian .opsi:has-text("Hitam")');
+  await k.click('#formVarian .opsi:has-text("41")');
+  await k.click('[data-act=varian-qty][data-n="1"]');
+  await k.click('[data-act=varian-qty][data-n="1"]');
+  assert.equal(await k.locator('#varianTambah').isDisabled(), true, 'stok 41 hitam hanya 2');
+  await k.click('[data-act=varian-qty][data-n="-1"]');
+  await k.click('#varianTambah');
+  // Raket lewat kode persis (seperti scanner barcode).
+  await k.fill('#cariBarang', 'RKT-0031');
+  await k.press('#cariBarang', 'Enter');
+  assert.equal(await k.inputValue('#cariBarang'), '');
+  await k.click('text=Simpan penjualan');
+  const jualToko = await k.evaluate(() => Kelola.store.list('transaksi')[0].data);
+  assert.deepEqual(jualToko.items.map((i) => [i.nama, i.varian || '', i.qty]), [['Sepatu Lari Swift', 'Hitam, 41', 2], ['Raket Pro 88', '', 1]]);
+  const sesudah = await k.evaluate(() => Kelola.store.list('produk').find((r) => r.data.nama === 'Sepatu Lari Swift').data);
+  assert.equal(sesudah.stok, 9);
+  assert.equal(sesudah.stokVarian[jualToko.items[0].sv], 0);
+  assert.equal(norm(await k.textContent('.tile:has-text("Raket") .tag.stok')), 'Sisa 4');
+  // Struk memuat garansi.
+  await k.click('#trxTerakhir [data-act=struk]');
+  await k.waitForFunction(() => Kelola.ui.struk && Kelola.ui.struk.teks);
+  assert.ok((await k.evaluate(() => Kelola.ui.struk.teks)).includes('Garansi 30 hari'));
+  await k.click('#dialog >> text=Tutup');
+  // Akun: matikan garansi, nyalakan resep; jenis usaha tetap Toko barang.
+  await k.click('nav >> text=Akun');
+  await bukaLipat(k);
+  assert.equal(await k.getAttribute('#jenisUsaha [data-act=jenis-usaha][data-j=toko]', 'aria-pressed'), 'true');
+  await k.click('#jenisUsaha [data-act=fitur][data-k=garansi][data-v=""]');
+  await k.click('#jenisUsaha [data-act=fitur][data-k=resep][data-v="1"]');
+  assert.deepEqual(await k.evaluate(() => Kelola.store.get('profil').data.fitur), { resep: true, stok: true, kode: true, garansi: false });
+  await k.click('nav >> text=Produk');
+  assert.equal(await k.locator('[data-act=produk-tab]').count(), 2);
+  await k.click('nav >> text=Akun');
+  await bukaLipat(k);
+  await k.click('#jenisUsaha [data-act=jenis-usaha][data-j=fnb]');
+  assert.deepEqual(await k.evaluate(() => [Kelola.store.get('profil').data.jenisUsaha, Kelola.store.get('profil').data.fitur]), ['fnb', undefined]);
+  await k.click('nav >> text=Kasir');
+  assert.equal(await k.locator('#cariBarang').count(), 0, 'F&B tanpa kotak cari');
+  assert.equal(await k.evaluate(() => Kelola.store.list('produk').find((r) => r.data.nama === 'Sepatu Lari Swift').data.kode), 'SPT-0142', 'data tidak hilang');
+
+  assert.deepEqual(hp.errors.concat(laptop.errors, hpStaff.errors, baru.errors, hpVarian.errors, hpOwner.errors, hpToko.errors), []);
   await browser.close();
   console.log('E2E OK');
 })().catch((e) => { console.error(e); console.error(log.slice(-15).join('\n')); process.exit(1); });

@@ -50,7 +50,7 @@ Tanpa langkah ini aplikasi tetap jalan, tapi data hanya tersimpan di perangkat.
 
 ### Menyiapkan fitur staff (sekali saja)
 
-Buka **SQL Editor → New query**, tempel isi [`supabase/staff.sql`](supabase/staff.sql), lalu klik **Run**. Skrip ini aman dijalankan ulang, dan perlu dijalankan ulang setiap kali file itu berubah (misalnya supaya QRIS, logo, dan warna usaha tampil di HP staff). Sebelum dijalankan, bagian Staff di tab Akun menampilkan pesan "Fitur staff belum disiapkan".
+Buka **SQL Editor → New query**, tempel isi [`supabase/staff.sql`](supabase/staff.sql), lalu klik **Run**. Skrip ini aman dijalankan ulang, dan perlu dijalankan ulang setiap kali file itu berubah (misalnya supaya QRIS, logo, warna usaha, kode barang, dan stok per ukuran/warna tampil di HP staff). Sebelum dijalankan, bagian Staff di tab Akun menampilkan pesan "Fitur staff belum disiapkan".
 
 ### Menyiapkan notifikasi pengingat tagihan (sekali saja)
 

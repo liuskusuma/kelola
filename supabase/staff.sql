@@ -122,10 +122,18 @@ begin
     from public.penjualan_staff p, jsonb_array_elements(p.data->'items') i
     where p.owner_id = pemilik and not p.diproses
     group by 1
+  ),
+  -- Penjualan staff per ukuran/warna (items[].sv, lihat js/stok.js) yang belum diproses.
+  tertunda_varian as (
+    select i->>'produkId' as produk_id, i->>'sv' as sv, sum((i->>'qty')::numeric) as qty
+    from public.penjualan_staff p, jsonb_array_elements(p.data->'items') i
+    where p.owner_id = pemilik and not p.diproses and coalesce(i->>'sv', '') <> ''
+    group by 1, 2
   )
   select jsonb_build_object(
     'usaha', (select jsonb_build_object('namaUsaha', r.data->>'namaUsaha', 'kontak', r.data->>'kontak', 'qris', r.data->>'qris',
-                                       'logo', r.data->>'logo', 'warna', r.data->'warna', 'kategori', r.data->'kategori')
+                                       'logo', r.data->>'logo', 'warna', r.data->'warna', 'kategori', r.data->'kategori',
+                                       'jenisUsaha', r.data->>'jenisUsaha', 'fitur', r.data->'fitur')
               from public.records r where r.user_id = pemilik and r.id = 'profil' and not r.deleted),
     'produk', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -138,6 +146,15 @@ begin
         'mode', r.data->>'mode',
         'paket', r.data->'paket',
         'varian', r.data->'varian',
+        'kode', r.data->>'kode',
+        'garansi', r.data->>'garansi',
+        'stokMin', r.data->'stokMin',
+        'stokVarian', case when jsonb_typeof(r.data->'stokVarian') = 'object'
+                     then (select coalesce(jsonb_object_agg(e.key,
+                             case when jsonb_typeof(e.value) = 'number' then to_jsonb((e.value #>> '{}')::numeric - coalesce(tv.qty, 0)) else e.value end), '{}'::jsonb)
+                           from jsonb_each(r.data->'stokVarian') e
+                           left join tertunda_varian tv on tv.produk_id = r.id and tv.sv = e.key)
+                     else 'null'::jsonb end,
         'stok', case when jsonb_typeof(r.data->'stok') = 'number'
                      then to_jsonb((r.data->>'stok')::numeric - coalesce(t.qty, 0))
                      else 'null'::jsonb end

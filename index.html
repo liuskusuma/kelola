@@ -559,6 +559,42 @@
     .opsi:has(input:checked) { background: var(--primary); color: var(--on-primary); box-shadow: var(--raised-sm); font-weight: 700; }
     .opsi:has(input:checked) .hg { color: inherit; }
     :root[data-tema="gelap"] .opsi input { accent-color: var(--navy); }
+    /* Toko barang: stok, kode barang, jenis usaha (js/stok.js) */
+    .tag.stok { margin-left: 0; margin-top: 6px; }
+    .nama .tag.stok { margin: 0 0 0 4px; }
+    .tag.stok.tipis { background: color-mix(in srgb, var(--warn) 18%, var(--cell)); color: var(--warn); box-shadow: none; }
+    .tag.stok.habis { background: color-mix(in srgb, var(--danger) 14%, var(--cell)); color: var(--danger); box-shadow: none; }
+    .kode-barang { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: var(--faint); margin-top: 2px; overflow-wrap: anywhere; }
+    .cari-barang { display: flex; gap: 10px; margin-bottom: 14px; }
+    .cari-barang input { flex: 1; min-width: 0; }
+    .cari-barang .scan { flex: 0 0 46px; height: 46px; border: 0; border-radius: 16px; background: var(--navy); display: grid; place-items: center; box-shadow: var(--raised-sm); cursor: pointer; }
+    .cari-barang .scan svg { width: 24px; height: 24px; fill: none; stroke: var(--yellow); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .video-scan { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 18px; background: #000; }
+    .sisa-opsi { font-size: 12px; font-weight: 600; color: var(--muted); }
+    .sisa-opsi.tipis { color: var(--warn); }
+    .sisa-opsi.habis { color: var(--danger); }
+    .opsi:has(input:checked) .sisa-opsi { color: inherit; opacity: .85; }
+    .hampir-habis { margin-bottom: 16px; border: 1.5px solid color-mix(in srgb, var(--warn) 35%, transparent); background: color-mix(in srgb, var(--warn) 10%, var(--cell)); }
+    .hampir-habis .atas { display: flex; align-items: flex-start; gap: 12px; }
+    .hampir-habis .ik { flex: 0 0 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--warn); color: #fff; font-weight: 800; font-size: 20px; }
+    .hampir-habis .isi { flex: 1; min-width: 0; }
+    .hampir-habis .list { margin-top: 6px; }
+    .hampir-habis .list li { padding: 0; }
+    .baris-habis { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+    .baris-habis .tag { margin: 0; flex: 0 0 auto; }
+    .hampir-habis .tombol { display: flex; justify-content: flex-end; margin-top: 10px; }
+    .jenis-usaha { display: flex; gap: 14px; align-items: center; width: 100%; padding: 14px 16px; border: 0; border-radius: 24px; background: var(--cell); box-shadow: var(--raised); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+    .jenis-usaha:active { box-shadow: var(--inset); }
+    .jenis-usaha .ik { flex: 0 0 50px; height: 50px; border-radius: 16px; display: grid; place-items: center; background: var(--well); box-shadow: var(--inset-sm); font-size: 26px; }
+    .jenis-usaha b { display: block; font-family: var(--f-display); font-style: italic; font-size: 18px; }
+    .jenis-usaha .ket { display: block; color: var(--muted); font-size: 13px; line-height: 1.35; }
+    #jenisUsaha > .seg { margin-bottom: 0; }
+    #jenisUsaha .seg button { white-space: normal; line-height: 1.2; }
+    .fitur-baris { padding-top: 12px; border-top: 1px solid var(--sep); }
+    .stok-varian { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+    .baris-stok { display: grid; grid-template-columns: minmax(0, 1fr) 56px; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+    .baris-stok span { overflow-wrap: anywhere; }
+    .baris-stok input { padding: 8px 10px; text-align: center; }
   </style>
 </head>
 <body>
@@ -608,6 +644,7 @@
   <script src="js/hitung.js"></script>
   <script src="js/kategori.js"></script>
   <script src="js/varian.js"></script>
+  <script src="js/stok.js"></script>
   <script src="js/qris.js"></script>
   <script src="js/warna.js"></script>
   <script src="js/grafik.js"></script>

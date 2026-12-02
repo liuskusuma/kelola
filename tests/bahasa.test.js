@@ -37,6 +37,14 @@ test('setiap teks di app.js punya terjemahan Inggris', () => {
     ...H.pilihanHarga(1000, 30).map((p) => p.label),
     ...V.CONTOH.flatMap((c) => [c.nama].concat(c.pilihan)), 'pilih satu', 'boleh lebih dari satu',
     'Nominal {jumlah} sudah terisi', 'Masukkan nominal {jumlah}',
+    'Makanan & minuman', 'Toko barang', 'Umum / lainnya',
+    'Warung, kafe, katering. Resep & HPP, varian seperti level pedas dan topping.',
+    'Alat olahraga, fashion, elektronik. Stok per ukuran/warna, kode barang, garansi.', 'Kasir sederhana tanpa fitur khusus.',
+    'Stok barang', 'Kode barang / barcode', 'Garansi di struk', 'Resep & bahan baku',
+    'Tanda stok di kasir, stok per ukuran/warna, dan peringatan hampir habis.',
+    'Cari barang dengan nama atau kode, bisa pakai scanner barcode.',
+    'Misalnya "Garansi 30 hari" di bawah nama barang.', 'Modal dihitung dari resep bahan baku (HPP).',
+    'Misalnya ukuran atau warna. Kasir memilihnya saat produk diketuk.',
   ];
   const hilang = [...new Set(kunci.concat(dinamis))].filter((k) => !(k in B.EN));
   assert.deepEqual(hilang, []);
