@@ -111,7 +111,8 @@ export function sisaTagihan(d) {
 
 export function pengaturan(profil) {
   const p = (profil && profil.tagihan) || {};
-  return { ingatkan: p.ingatkan !== false, mulai: [0, 1, 3].includes(p.mulai) ? p.mulai : 1 };
+  // pakai = false: owner tidak memakai jatuh tempo, jadi tidak ada pengingat.
+  return { ingatkan: p.pakai !== false && p.ingatkan !== false, mulai: [0, 1, 3].includes(p.mulai) ? p.mulai : 1 };
 }
 
 export function ringkas(transaksi, hariIni, mulai) {

@@ -78,6 +78,8 @@ test('ringkasan tagihan dan isi notifikasi', async () => {
   assert.equal(F.pesanNotifikasi(F.ringkas(trx, '2026-11-03', 3), 'en').judul, 'Bills due soon: 1');
   assert.equal(F.tanggalDiZona(Date.parse('2026-11-09T18:30:00Z'), 'Asia/Jakarta'), '2026-11-10');
   assert.deepEqual(F.pengaturan({}), { ingatkan: true, mulai: 1 });
+  // Jatuh tempo tidak dipakai: tidak ada notifikasi pengingat.
+  assert.equal(F.pengaturan({ tagihan: { pakai: false, ingatkan: true } }).ingatkan, false);
 });
 
 // Supabase tiruan: tabel push_kunci, push_langganan, records.

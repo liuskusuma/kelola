@@ -1063,7 +1063,7 @@
       return `<div class="stack" style="margin-top:14px">
           <label class="field"><span>${t('Nama pembeli')}</span><input id="pelangganNama" list="daftarPelanggan" autocomplete="off" value="${esc(ui.pelanggan.nama)}" placeholder="${t('Contoh: Bu Ani')}"></label>
           <label class="field"><span>${t('No. WhatsApp (boleh kosong)')}</span><input id="pelangganWa" type="tel" inputmode="tel" value="${esc(ui.pelanggan.wa)}" placeholder="0812…"></label>
-          ${modeStaff() ? '' : barisJatuhTempo()}
+          ${modeStaff() || !pakaiTempo() ? '' : barisJatuhTempo()}
         </div>
         <datalist id="daftarPelanggan">${kenal.map((p) => `<option value="${esc(p.nama)}">`).join('')}</datalist>
         <div class="small muted" style="margin-top:8px">${t('Penjualan dicatat sebagai tagihan. Tagih lewat WhatsApp dan tandai lunas di Laporan.')}</div>`;
@@ -1075,8 +1075,12 @@
   }
 
   // Pelanggan yang pernah "bayar nanti", terbaru dulu, untuk isian otomatis.
+  // Saklar "Pakai jatuh tempo" di Akun (bawaan: dipakai).
+  const pakaiTempo = () => T.pengaturan(profil()).pakai;
+
   // Jatuh tempo tagihan yang sedang dicatat di kasir.
   function jatuhTempoKasir() {
+    if (!pakaiTempo()) return null;
     if (ui.jatuhTempo !== undefined) return ui.jatuhTempo;
     return T.jatuhTempoBaru(new Date(), T.pengaturan(profil()).jatuhTempo);
   }
@@ -1428,7 +1432,8 @@
   }
 
   function viewTagihan() {
-    const list = T.urutkan(tagihanTerbuka());
+    const pakai = pakaiTempo();
+    const list = pakai ? T.urutkan(tagihanTerbuka()) : tagihanTerbuka();
     if (!list.length) return '';
     const total = list.reduce((s, r) => s + P.sisaTagihan(r.data), 0);
     const hari = (iso) => Math.floor((Date.now() - Date.parse(iso)) / 864e5);
@@ -1436,8 +1441,8 @@
       <div class="card" id="tagihan"><ul class="list">${list.map((r) => {
         const d = r.data;
         const umur = hari(d.waktu);
-        const jt = T.tanggalSah(d.jatuhTempo) ? d.jatuhTempo : null;
-        const kapan = jt
+        const jt = pakai && T.tanggalSah(d.jatuhTempo) ? d.jatuhTempo : null;
+        const kapan = !pakai ? (umur ? t('{n} hari lalu', { n: umur }) : t('hari ini')) : jt
           ? `<button class="link small" data-act="ubah-tempo-trx" data-id="${r.id}">${t('jatuh tempo {tanggal}', { tanggal: esc(tanggalPendek(jt)) })}</button>`
           : `${umur ? t('{n} hari lalu', { n: umur }) : t('hari ini')} · <button class="link small" data-act="ubah-tempo-trx" data-id="${r.id}">${t('atur jatuh tempo')}</button>`;
         return `<li class="stack"><div class="row"><div><div class="nama">${esc(d.pelanggan.nama)}</div>
@@ -1608,7 +1613,7 @@
     const sisa = P.sisaTagihan(d);
     const masuk = d.total - sisa;
     const rekening = T.daftarRekening(p);
-    const jt = T.tanggalSah(d.jatuhTempo) ? d.jatuhTempo : null;
+    const jt = pakaiTempo() && T.tanggalSah(d.jatuhTempo) ? d.jatuhTempo : null;
     const tglBeli = new Date(d.waktu).toLocaleDateString(lokal(), { day: 'numeric', month: 'long', year: 'numeric' });
     const kotak = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
 
@@ -1761,7 +1766,7 @@
   function infoPengingat() {
     if (hanyaKasir() || modeStaff()) return null;
     const set = T.pengaturan(profil());
-    if (!set.ingatkan) return null;
+    if (!set.pakai || !set.ingatkan) return null;
     const h = T.pengingat(tagihanTerbuka(), T.tanggalLokal(new Date()), set.mulai, P.sisaTagihan);
     return h.lewat.length || h.segera.length ? h : null;
   }
@@ -2122,7 +2127,12 @@
           <button class="btn kecil" data-act="rekening-ubah" data-id="${esc(r.id)}">${t('Ubah')}</button></li>`).join('')}</ul>` : ''}
       <button class="btn block" data-act="rekening-baru">${t('+ Tambah rekening / e-wallet')}</button>
       <hr class="pemisah">
-      <div class="field"><span class="lbl">${t('Jatuh tempo tagihan baru')}</span>
+      <div class="field" id="pakaiTempo"><span class="lbl">${t('Pakai jatuh tempo')}</span>
+        ${pilih('pakai', set.pakai, [[true, t('Ya')], [false, t('Tidak')]])}
+        <div class="small muted" style="margin-top:6px">${set.pakai
+          ? t('Tanggal jatuh tempo tampil di kasir, daftar Belum lunas, dan gambar tagihan, dan Anda diingatkan saat tagihan hampir jatuh tempo.')
+          : t('Tagihan tanpa tanggal jatuh tempo dan tanpa pengingat. Tanggal di tagihan lama tidak dihapus, akan muncul lagi kalau dinyalakan.')}</div></div>
+      ${set.pakai ? `<div class="field"><span class="lbl">${t('Jatuh tempo tagihan baru')}</span>
         ${pilih('jatuhTempo', set.jatuhTempo, T.PILIHAN_TEMPO.map((n) => [n, n ? t('{n} hari', { n }) : t('Tanpa')]))}
         <div class="small muted" style="margin-top:6px">${t('Dihitung dari tanggal beli. Bisa diubah setiap kali mencatat tagihan.')}</div></div>
       <div class="field"><span class="lbl">${t('Ingatkan saya saat aplikasi dibuka')}</span>
@@ -2130,7 +2140,7 @@
       ${set.ingatkan ? `<div class="field"><span class="lbl">${t('Mulai ingatkan')}</span>
         ${pilih('mulai', set.mulai, [[0, t('Hari H')], [1, t('H-1')], [3, t('H-3')]])}</div>` : ''}
       <hr class="pemisah">
-      ${viewNotif()}
+      ${viewNotif()}` : ''}
     </div>`;
   }
 
@@ -2403,7 +2413,7 @@
     const sisa = Math.round(P.sisaTagihan(d));
     if (!(sisa > 0)) return '';
     let hari = 7;
-    if (d.jatuhTempo) hari = Math.ceil((new Date(d.jatuhTempo + 'T23:59:59+07:00') - Date.now()) / 86400000);
+    if (d.jatuhTempo && pakaiTempo()) hari = Math.ceil((new Date(d.jatuhTempo + 'T23:59:59+07:00') - Date.now()) / 86400000);
     try {
       const r = await panggilMidtrans({ aksi: 'link', ref: id, jumlah: sisa, nama: d.pelanggan.nama, hari: Math.min(30, Math.max(3, hari)) }, 8000);
       return r.link || '';
@@ -4523,7 +4533,7 @@
       }
       const nama = (id) => { const x = (ui.staff.list || []).find((st) => st.staff_id === id); return x && x.nama; };
       let n = 0;
-      change(() => { n = P.olahPenjualanStaff(store, H, rows, nama, (w) => T.jatuhTempoBaru(w, T.pengaturan(profil()).jatuhTempo)); });
+      change(() => { n = P.olahPenjualanStaff(store, H, rows, nama, (w) => (pakaiTempo() ? T.jatuhTempoBaru(w, T.pengaturan(profil()).jatuhTempo) : null)); });
       if (n) renderAman();
     } catch (err) {
       if (S.belumDisiapkan(err)) ui.staff.belumSiap = true;

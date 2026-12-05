@@ -648,7 +648,7 @@ async function tab(ctx, errors) {
   assert.deepEqual(await p.evaluate(() => Kelola.store.get('profil').data.rekening.map(({ bank, nomor, nama }) => [bank, nomor, nama])), [['BCA', '1234567890', 'Lius']]);
   assert.ok(norm(await p.textContent('#daftarRekening')).includes('1234567890'));
   await p.click('#caraBayar >> text=H-3');
-  assert.deepEqual(await p.evaluate(() => Kelola.store.get('profil').data.tagihan), { jatuhTempo: 7, ingatkan: true, mulai: 3 });
+  assert.deepEqual(await p.evaluate(() => Kelola.store.get('profil').data.tagihan), { pakai: true, jatuhTempo: 7, ingatkan: true, mulai: 3 });
   assert.equal(await p.locator('#pengingat').count(), 0);
 
   await p.click('nav >> text=Kasir');
@@ -689,6 +689,28 @@ async function tab(ctx, errors) {
   await p.click('#pengingat >> text=Nanti');
   assert.equal(await p.locator('#pengingat').count(), 0, '"Nanti" menyembunyikan kartu sampai besok');
   assert.equal(await p.textContent('nav.tabs .tanda-merah'), '1');
+  // Saklar "Pakai jatuh tempo" dimatikan: tanggal, pengingat, dan tanda merah hilang; data tetap.
+  await p.click('nav >> text=Akun');
+  await bukaLipat(p);
+  await p.click('#pakaiTempo >> text=Tidak');
+  assert.equal(await p.evaluate(() => Kelola.store.get('profil').data.tagihan.pakai), false);
+  assert.equal(await p.locator('#caraBayar >> text=Jatuh tempo tagihan baru').count(), 0);
+  assert.equal(await p.locator('#notifSetel').count(), 0);
+  assert.equal(await p.locator('nav.tabs .tanda-merah').count(), 0);
+  await p.click('nav >> text=Laporan');
+  const barisBudi = norm(await p.textContent('#tagihan li:has-text("Pak Budi")'));
+  assert.ok(!barisBudi.includes('Lewat') && !barisBudi.includes('jatuh tempo') && barisBudi.includes('hari ini'), barisBudi);
+  assert.equal((await tagihBudi()).data.jatuhTempo, await tglLokal(-1), 'tanggal lama tidak dihapus');
+  await p.click('nav >> text=Kasir');
+  await p.click('.tile:has-text("Keripik pedas")');
+  await p.click('#metodeBayar >> text=Bayar nanti');
+  assert.equal(await p.locator('#jatuhTempoKasir').count(), 0);
+  await p.click('#keranjang + .card [data-act=kosongkan]');
+  await p.click('nav >> text=Akun');
+  await bukaLipat(p);
+  await p.click('#pakaiTempo >> text=Ya');
+  assert.equal(await p.textContent('nav.tabs .tanda-merah'), '1');
+  await p.click('nav >> text=Laporan');
   // Batalkan lagi supaya langkah berikutnya tidak berubah (stok kembali).
   const idBudi = (await tagihBudi()).id;
   await p.click(`[data-act=batal-trx][data-id="${idBudi}"]`);
