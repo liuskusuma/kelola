@@ -6,7 +6,7 @@
 
   const PILIHAN_TEMPO = [0, 3, 7, 14, 30]; // hari; 0 = tanpa jatuh tempo
   const PILIHAN_MULAI = [0, 1, 3]; // mulai diingatkan H-0, H-1, atau H-3
-  const BAWAAN = { jatuhTempo: 7, ingatkan: true, mulai: 1 };
+  const BAWAAN = { pakai: true, jatuhTempo: 7, ingatkan: true, mulai: 1 };
 
   const dua = (n) => String(n).padStart(2, '0');
 
@@ -30,9 +30,12 @@
   const tanggalSah = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(utc(s));
 
   // Pengaturan tagihan dari profil, dengan nilai bawaan untuk data lama.
+  // pakai = false: jatuh tempo tidak dipakai sama sekali (tidak ditampilkan, tidak diingatkan),
+  // tapi tanggal yang sudah tersimpan di tagihan lama tidak dihapus.
   function pengaturan(profil) {
     const p = (profil && profil.tagihan) || {};
     return {
+      pakai: p.pakai !== false,
       jatuhTempo: PILIHAN_TEMPO.includes(p.jatuhTempo) ? p.jatuhTempo : BAWAAN.jatuhTempo,
       ingatkan: p.ingatkan !== false,
       mulai: PILIHAN_MULAI.includes(p.mulai) ? p.mulai : BAWAAN.mulai,

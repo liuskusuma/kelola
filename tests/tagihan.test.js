@@ -15,9 +15,11 @@ test('tanggal: tambah hari dan selisih hari, termasuk ganti bulan', () => {
 });
 
 test('pengaturan bawaan untuk data lama: 7 hari, ingatkan H-1', () => {
-  assert.deepEqual(T.pengaturan({ namaUsaha: 'Kedai' }), { jatuhTempo: 7, ingatkan: true, mulai: 1 });
-  assert.deepEqual(T.pengaturan({ tagihan: { jatuhTempo: 0, ingatkan: false, mulai: 3 } }), { jatuhTempo: 0, ingatkan: false, mulai: 3 });
-  assert.deepEqual(T.pengaturan({ tagihan: { jatuhTempo: 5, mulai: 9 } }), { jatuhTempo: 7, ingatkan: true, mulai: 1 });
+  assert.deepEqual(T.pengaturan({ namaUsaha: 'Kedai' }), { pakai: true, jatuhTempo: 7, ingatkan: true, mulai: 1 });
+  assert.deepEqual(T.pengaturan({ tagihan: { jatuhTempo: 0, ingatkan: false, mulai: 3 } }), { pakai: true, jatuhTempo: 0, ingatkan: false, mulai: 3 });
+  assert.deepEqual(T.pengaturan({ tagihan: { jatuhTempo: 5, mulai: 9 } }), { pakai: true, jatuhTempo: 7, ingatkan: true, mulai: 1 });
+  // Saklar "Pakai jatuh tempo" dimatikan: pilihan lain tetap diingat untuk kalau dinyalakan lagi.
+  assert.deepEqual(T.pengaturan({ tagihan: { pakai: false, jatuhTempo: 14 } }), { pakai: false, jatuhTempo: 14, ingatkan: true, mulai: 1 });
 });
 
 test('jatuh tempo penjualan baru', () => {
